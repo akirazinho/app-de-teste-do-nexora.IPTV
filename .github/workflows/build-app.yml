@@ -1,0 +1,71 @@
+# Gera os aplicativos (Windows .exe, Linux AppImage e Android APK) na nuvem do GitHub.
+# Como usar: aba Actions → "Gerar aplicativos" → Run workflow. Ao terminar, baixe os arquivos em "Artifacts".
+name: Gerar aplicativos
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Compilar o site
+        run: |
+          npm install
+          npm run build
+      - name: Gerar o .exe
+        working-directory: app
+        run: |
+          npm install
+          npm run desktop:windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-IPTV-Windows
+          path: app/dist-app/*.exe
+          retention-days: 30
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Compilar o site
+        run: |
+          npm install
+          npm run build
+      - name: Gerar o AppImage
+        working-directory: app
+        run: |
+          npm install
+          npm run desktop:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-IPTV-Linux
+          path: app/dist-app/*.AppImage
+          retention-days: 30
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Compilar o site
+        run: |
+          npm install
+          npm run build
+      - name: Gerar o APK
+        working-directory: app
+        run: |
+          npm install
+          npm run android:apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-IPTV-Android
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

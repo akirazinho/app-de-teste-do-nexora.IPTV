@@ -1,0 +1,50 @@
+{
+  "name": "nexora-iptv-app",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Nexora IPTV como aplicativo (Android com Capacitor e PC com Electron). Fica fora do build do site.",
+  "main": "desktop/main.cjs",
+  "author": "Nexora",
+  "scripts": {
+    "site": "npm --prefix .. install && npm --prefix .. run build",
+    "android:preparar": "node scripts/preparar-android.mjs",
+    "android:abrir": "npx cap open android",
+    "android:apk": "node scripts/preparar-android.mjs && cd android && ./gradlew assembleDebug",
+    "desktop": "node desktop/copiar-site.mjs && electron .",
+    "desktop:linux": "node desktop/copiar-site.mjs && electron-builder --linux AppImage --publish never",
+    "desktop:windows": "node desktop/copiar-site.mjs && electron-builder --win portable --publish never"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nexora.iptv",
+    "productName": "Nexora IPTV",
+    "directories": {
+      "output": "dist-app",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/main.cjs",
+      "desktop/preload.cjs",
+      "desktop/site/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ]
+    },
+    "artifactName": "Nexora-IPTV-${version}.${ext}"
+  }
+}

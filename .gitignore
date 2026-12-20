@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.DS_Store
+app/node_modules/
+app/android/
+app/desktop/site/
+app/dist-app/
