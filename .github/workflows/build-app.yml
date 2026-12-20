@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Compilar o site
+        env:
+          VITE_TMDB_KEY: ${{ secrets.VITE_TMDB_KEY }}
         run: |
           npm install
           npm run build
@@ -33,6 +35,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Compilar o site
+        env:
+          VITE_TMDB_KEY: ${{ secrets.VITE_TMDB_KEY }}
         run: |
           npm install
           npm run build
@@ -56,6 +60,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - name: Compilar o site
+        env:
+          VITE_TMDB_KEY: ${{ secrets.VITE_TMDB_KEY }}
         run: |
           npm install
           npm run build
