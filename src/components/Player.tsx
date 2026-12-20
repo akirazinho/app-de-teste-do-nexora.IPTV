@@ -1,11 +1,12 @@
 import { canProxy, isCross, netFetch, proxied } from '../net';
 import { isAndroidApp, setDesktopHeaders } from '../native';
+import { msgErro, openWhats } from '../whatsapp';
 import { openTorrent, refFromUrl } from '../torrent';
 import { p2pLabel, releaseTorrent, type P2PStats } from '../torrentEngine';
 import { addonStreams, addonSubtitles, srtToVtt, type ExtSub } from '../addons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { AlertCircle, ChevronRight, Heart, ListVideo, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, ArrowLeft, Settings2, SkipForward, Tv, Volume2, VolumeX, X, FastForward, Rewind, CalendarClock, Check } from 'lucide-react';
+import { AlertCircle, ChevronRight, Heart, ListVideo, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, ArrowLeft, Settings2, SkipForward, Tv, Volume2, VolumeX, X, FastForward, Rewind, CalendarClock, Check, MessageCircle } from 'lucide-react';
 import type { Channel, Episode, PlayItem, Radio, Source, Title, TorrentRef, Variant } from '../types';
 import { activeProfile, addRecentRadio, addWatchTime, saveProgress, setChVariant, setLastChannel, toggleFavChannel, useStore } from '../store';
 import { nowNext, resolveRelay } from '../catalog';
@@ -546,6 +547,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
               <button className="btn" onClick={() => { attempts.current = 0; setError(''); setRetry(x => x + 1); }}><RotateCcw size={16} /> Tentar de novo</button>
               {canServer && <button className="btn" onClick={() => { forceServer.current = srcKey; attempts.current = 0; setError(''); setRetry(x => x + 1); }}>Tentar pelo servidor externo</button>}
               {(isLive ? variants.length > 1 : vodSources.length > 1) && <button className="btn ghost" onClick={() => setPanel('options')}>Trocar fonte</button>}
+              {!activeProfile().kids && headTitle && <button className="btn ghost" onClick={() => openWhats(msgErro({ tipo: isLive ? 'canal' : isRadio ? 'radio' : title?.kind === 's' ? 'serie' : 'filme', nome: headTitle, detalhe: ep ? `T${ep.season} E${ep.episode}` : undefined, servidor: (() => { try { return new URL(shownUrl).host; } catch { return undefined; } })(), codigo: errCode || undefined }))}><MessageCircle size={16} /> Avisar no WhatsApp</button>}
               <button className="btn ghost" onClick={() => { void navigator.clipboard?.writeText(shownUrl).then(() => toast('Endereço copiado.')).catch(() => toast('Não foi possível copiar.')); }}>Copiar endereço</button>
             </div>
           </div>

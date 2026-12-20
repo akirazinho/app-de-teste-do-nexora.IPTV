@@ -28,8 +28,9 @@ Coloque os arquivos (indice.txt, fichas.txt, filmes-A.txt, catalogo.txt…) em `
 ## Capas e sinopses
 Chave do TMDB em Ajustes, ou no build: crie `.env` com `VITE_TMDB_KEY=sua_chave` (no GitHub: secret `VITE_TMDB_KEY`).
 
-## Apoie
-Edite `public/apoie.json` (`nome`, `pix`, `qr`, `mensagem`). A aba só aparece se `pix` ou `qr` estiver preenchido.
+## Apoie e suporte
+Edite `public/apoie.json` (`nome`, `pix`, `qr`, `mensagem`). A aba **Apoie** só aparece se `pix` ou `qr` estiver preenchido; a chave ganha o botão “Copiar chave Pix”.
+O botão **Suporte** (menu), o **Avisar no WhatsApp** (quando um canal ou filme dá erro) e o **Pedir no WhatsApp** (busca) abrem conversa com o número definido em `src/whatsapp.ts` (`WHATS_NUMBER`, formato 55 + DDD + número), já com a mensagem preenchida. Não aparecem em perfil infantil.
 
 ## Torrent (opcional, dois motores)
 Ajustes → Torrent: ligar e escolher o motor. Ligado, aparece a aba **Torrents** (magnet, infohash ou arquivo `.torrent`; lista os arquivos de vídeo e toca episódios em sequência) e as fontes `infoHash`/`magnet:` dos addons Stremio entram em “Trocar fonte”, depois das fontes diretas.

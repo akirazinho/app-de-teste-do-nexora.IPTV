@@ -1,9 +1,10 @@
 import { AddonSearch } from '../components/AddonRails';
 import { useMemo, useState } from 'react';
-import { Radio as RadioIcon, Search as SearchIcon, X } from 'lucide-react';
+import { MessageCircle, Radio as RadioIcon, Search as SearchIcon, X } from 'lucide-react';
+import { msgPedido, openWhats } from '../whatsapp';
 import { useData } from '../data';
 import { useNav } from '../nav';
-import { addSearch, clearSearches, useStore } from '../store';
+import { activeProfile, addSearch, clearSearches, useStore } from '../store';
 import { Empty, Row, useDebounced, useInfinite } from '../ui';
 import { ChannelCard, TitleCard } from '../components/Card';
 import { normalize } from '../util';
@@ -13,6 +14,7 @@ export default function Search() {
   const s = useStore();
   const d = useData();
   const nav = useNav();
+  const kids = !!activeProfile().kids;
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
   const key = useWeakKeys();
@@ -45,11 +47,12 @@ export default function Search() {
       )}
       {!res && !s.p.searches.length && <Empty icon={<SearchIcon size={36} />} title="O que você quer assistir?">Digite pelo menos duas letras.</Empty>}
 
-      {res && !s.addons.some(a => a.enabled) && !res.titles.length && !res.channels.length && !res.radios.length && <Empty title="Nada encontrado">Tente outro nome.</Empty>}
+      {res && !s.addons.some(a => a.enabled) && !res.titles.length && !res.channels.length && !res.radios.length && <Empty title="Nada encontrado">Tente outro nome{!kids ? ' ou peça para adicionarmos.' : '.'}</Empty>}
       {res && res.channels.length > 0 && <Row title="Canais">{res.channels.map(c => <ChannelCard key={c.id} c={c} guide={d.guide} onOpen={x => { commit(); nav.playChannel(x, res.channels); }} />)}</Row>}
       {res && res.radios.length > 0 && <Row title="Rádios">{res.radios.map(r => <button key={r.id} className="card rcard" onClick={() => { commit(); nav.playRadio(r, res.radios); }}><span className="poster logo">{r.logo ? <img src={r.logo} alt="" referrerPolicy="no-referrer" loading="lazy" /> : <span className="ph"><RadioIcon size={30} /></span>}</span><span className="card-text"><b>{r.name}</b><small>{r.genre}</small></span></button>)}</Row>}
       {res && <AddonSearch q={dq} onOpen={x => { commit(); nav.openTitle(x); }} />}
       {res && res.titles.length > 0 && (<><h2 className="sec-title">Filmes e séries</h2><div className="grid">{res.titles.slice(0, inf.count).map(t => <TitleCard key={t.id} t={t} onOpen={x => { commit(); nav.openTitle(x); }} />)}</div><div ref={inf.sentinel} style={{ height: 1 }} /></>)}
+      {res && !kids && <div className="ask-zap"><span>Não achou o que queria?</span><button className="btn ghost sm" onClick={() => openWhats(msgPedido(q.trim()))}><MessageCircle size={16} /> Pedir “{q.trim().slice(0, 40)}” no WhatsApp</button></div>}
     </div>
   );
 }

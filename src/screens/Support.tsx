@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Copy, Heart } from 'lucide-react';
+import { Copy, Heart, MessageCircle } from 'lucide-react';
+import { MSG_SUPORTE, openWhats } from '../whatsapp';
 import { toast } from '../ui';
 
 type Cfg = { nome?: string; pix?: string; qr?: string; mensagem?: string };
@@ -16,12 +17,13 @@ export default function Support({ cfg }: { cfg: Cfg }) {
     <div className="page narrow">
       <div className="support">
         <Heart size={34} />
-        <h1>Ajude a manter o Nexora.IPTV</h1>
-        <p>{cfg.mensagem || 'O app é gratuito e sem anúncios. Se quiser ajudar a manter o projeto, qualquer valor faz diferença.'}</p>
+        <h1>Ajude a manter o site no ar</h1>
+        <p>{cfg.mensagem || 'O site é 100% gratuito. Se for da sua vontade, ajude a manter o site ativo.'}</p>
         <div className="perks"><span>Zero anúncios</span><span>Atualizações constantes</span><span>Sem mensalidade</span></div>
         {cfg.qr && <img className="qr" src={cfg.qr} alt="QR code do Pix" />}
-        {cfg.nome && <p className="muted">Pix direto para <b>{cfg.nome}</b></p>}
-        {cfg.pix && <><code className="pix">{cfg.pix}</code><button className="btn primary" onClick={() => { void navigator.clipboard?.writeText(cfg.pix!).then(() => toast('Código Pix copiado.')).catch(() => toast('Não foi possível copiar.')); }}><Copy size={16} /> Copiar código Pix</button></>}
+        {cfg.pix && <p className="muted">Chave Pix{cfg.nome ? <> de <b>{cfg.nome}</b></> : ''}</p>}
+        {cfg.pix && <><code className="pix">{cfg.pix}</code><button className="btn primary" onClick={() => { void navigator.clipboard?.writeText(cfg.pix!).then(() => toast('Chave Pix copiada.')).catch(() => toast('Não foi possível copiar.')); }}><Copy size={16} /> Copiar chave Pix</button></>}
+        <div className="support-zap"><p className="muted">Canal com erro ou quer pedir um filme ou série?</p><button className="btn" onClick={() => openWhats(MSG_SUPORTE)}><MessageCircle size={16} /> Falar no WhatsApp</button></div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { addonStreams } from './addons';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Heart, Home as HomeIcon, Menu, Radio as RadioIcon, Search as SearchIcon, Settings as SettingsIcon, Tv, Clapperboard, HandHeart, UserRound, Magnet } from 'lucide-react';
+import { CalendarDays, Heart, Home as HomeIcon, Menu, Radio as RadioIcon, Search as SearchIcon, Settings as SettingsIcon, Tv, Clapperboard, HandHeart, UserRound, Magnet, MessageCircle } from 'lucide-react';
 import { DataProvider, useData } from './data';
 import { NavCtx, type Nav, type Tab } from './nav';
 import { activeProfile, checkAdultPin, hashCode, setKidsOpen, useStore } from './store';
@@ -19,6 +19,7 @@ import Search from './screens/Search';
 import Settings from './screens/Settings';
 import Torrents from './screens/Torrents';
 import Support, { useSupportConfig } from './screens/Support';
+import { MSG_SUPORTE, openWhats } from './whatsapp';
 import { Avatar, ProfilePicker } from './screens/Profiles';
 import { findTitle, stubFromProgress, useTitleMap } from './screens/shared';
 
@@ -136,6 +137,7 @@ function Shell() {
           <div className="brand"><img src="./icon-192.png" alt="" /><b>Nexora<span>.IPTV</span></b></div>
           {items.map(n => <button key={n.id} className={tab === n.id ? 'on' : ''} onClick={() => go(n.id)}><n.icon size={20} /><span>{n.label}</span></button>)}
           {showSupport && <button className={tab === 'support' ? 'on' : ''} onClick={() => go('support')}><HandHeart size={20} /><span>Apoie</span></button>}
+          {!prof.kids && <button onClick={() => openWhats(MSG_SUPORTE)}><MessageCircle size={20} /><span>Suporte</span></button>}
           <button className="who" onClick={openProfiles}><Avatar name={prof.avatar} size={30} /><span>{prof.name}</span></button>
         </nav>
 
@@ -170,6 +172,7 @@ function Shell() {
             <div className="more" onClick={e => e.stopPropagation()}>
               {mobileMore.map(n => <button key={n.id} className={tab === n.id ? 'on' : ''} onClick={() => go(n.id)}><n.icon size={22} /><span>{n.label}</span></button>)}
               {showSupport && <button onClick={() => go('support')}><HandHeart size={22} /><span>Apoie</span></button>}
+              {!prof.kids && <button onClick={() => { setMore(false); openWhats(MSG_SUPORTE); }}><MessageCircle size={22} /><span>Suporte</span></button>}
               <button onClick={() => { setMore(false); openProfiles(); }}><UserRound size={22} /><span>Perfis</span></button>
             </div>
           </div>
