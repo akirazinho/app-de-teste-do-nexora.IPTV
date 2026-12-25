@@ -1,10 +1,11 @@
+import { aplicarRegionais, pracasDe } from './regionais';
 import { netFetch } from './net';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Channel, Novelinha, Program, Radio, Rail, SportEvent, Title } from './types';
 import { loadChannels, loadEvents, loadGuide, loadRadios, loadRedeflix, loadRestricted, loadVod, novelinhaTitle, sortChannels, withSlash, isAdult, kidsOk, clearCatalogCache, type Vod } from './catalog';
 import { kvGet, kvSet } from './db';
-import { buildList, dropListContent, loadListContent, saveListContent, type ListContent } from './lists';
-import { activeProfile, setLists, useStore, type UserList } from './store';
+import { buildList, buildListFromFile, buildListsFromZip, dropListContent, loadListContent, saveListContent, type ListContent } from './lists';
+import { activeProfile, getState, setLists, useStore, type UserList } from './store';
 import { parseM3U, entriesToChannels, entriesToTitles } from './parse';
 import { FRESH_MS, hash, isFresh } from './util';
 
@@ -18,6 +19,7 @@ type Data = {
   novelinhas: Title[];
   rails: Rail[];
   radios: Radio[];
+  pracas: string[];
   guide: Map<string, Program[]>;
   events: SportEvent[];
   kids: boolean;
@@ -34,8 +36,12 @@ type Data = {
   extraLoading: boolean;
   refreshEvents: () => Promise<void>;
   addList: (input: { name: string; link: string; user?: string; pass?: string }) => Promise<void>;
+  addListFile: (input: { name: string; fileName: string; text: string }) => Promise<void>;
+  /** Zip com várias listas M3U (pasta Canais, pasta Filmes-Series…). Devolve um resumo do que entrou. */
+  addListsZip: (file: File, aviso?: (msg: string) => void) => Promise<string[]>;
   updateList: (id: string) => Promise<void>;
   toggleList: (id: string, active: boolean) => void;
+  renameList: (id: string, name: string) => void;
   removeList: (id: string) => void;
   loadDemo: () => void;
   demo: boolean;
@@ -207,8 +213,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (demo) all.push(...DEMO_CHANNELS);
     if (!s.adultOpen || kids) all = all.filter(c => !isAdult(c.name, c.category));
     if (kids) all = all.filter(c => c.category === 'Infantil');
-    return sortChannels(all.map(c => ({ ...c })));
-  }, [saimoCh, mineChannels, restrictedCh, s.adultOpen, kids, demo]);
+    return sortChannels(aplicarRegionais(all.map(c => ({ ...c })), s.prefs.regionais, s.prefs.regionaisEsc));
+  }, [saimoCh, mineChannels, restrictedCh, s.adultOpen, kids, demo, s.prefs.regionais, s.prefs.regionaisEsc]);
+  const pracas = useMemo(() => pracasDe([...saimoCh, ...mineChannels, ...restrictedCh]), [saimoCh, mineChannels, restrictedCh]);
 
   const hasDetails = !!vod?.hasDetails;
   const titles = useMemo(() => {
@@ -236,9 +243,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLists([...s.lists, { ...list, id }]);
   }, [s.lists]);
 
+  const addListFile = useCallback(async (input: { name: string; fileName: string; text: string }) => {
+    if (getState().lists.length >= 10) throw new Error('Já são 10 listas: remova uma antes.');
+    const { list, content } = await buildListFromFile(input);
+    const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    await saveListContent(id, content);
+    setLists([...getState().lists, { ...list, id }]);
+  }, []);
+
+  const addListsZip = useCallback(async (file: File, aviso?: (msg: string) => void) => {
+    const { listas, ignorados } = await buildListsFromZip(file, aviso);
+    const atuais = getState().lists;
+    const novas = listas.filter(l => !atuais.some(x => x.link === l.list.link));
+    if (atuais.length + novas.length > 10) throw new Error(`O zip tem ${listas.length} listas e só cabem 10 no total (você já tem ${atuais.length}). Remova algumas em Listas e fontes e tente de novo.`);
+    aviso?.('Guardando no aparelho…');
+    let lista = [...atuais];
+    for (const l of listas) {
+      const igual = lista.find(x => x.link === l.list.link);
+      const id = igual ? igual.id : 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      try { await saveListContent(id, l.content); } catch { throw new Error(`Não coube no armazenamento do navegador (${l.resumo}). Tire listas antigas ou adicione só os arquivos que você quer.`); }
+      lista = igual ? lista.map(x => (x.id === id ? { ...x, ...l.list, id, name: x.name, active: x.active } as UserList : x)) : [...lista, { ...l.list, id }];
+    }
+    setLists(lista);
+    return [...listas.map(l => l.resumo + (l.descartados ? ` (${l.descartados.toLocaleString('pt-BR')} itens de outro tipo ficaram de fora)` : '')), ...(ignorados.length ? [`Ignorados: ${ignorados.slice(0, 4).join(', ')}${ignorados.length > 4 ? '…' : ''}`] : [])];
+  }, []);
+
   const updateList = useCallback(async (id: string) => {
     const l = s.lists.find(x => x.id === id);
     if (!l) return;
+    if (l.file) throw new Error('Lista de arquivo: para atualizar, remova e adicione o arquivo de novo.');
     const x = l.xtream;
     const { list, content } = await buildList({ name: l.name, link: x ? x.base : l.link, user: x?.user, pass: x?.pass });
     await saveListContent(id, content);
@@ -250,7 +283,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const loadDemo = useCallback(() => setDemo(true), []);
 
   const hasSource = !!(canais || filmes || s.lists.some(l => l.active) || demo);
-  const value: Data = { status, vod, channels, titles, novelinhas, rails, radios, guide, events, kids, hasSource, newTitles, newChannels, updatedAt, tick, reload, loadExtra, extraLoading, refreshEvents, addList, updateList, toggleList, removeList, loadDemo, demo };
+  const renameList = useCallback((id: string, name: string) => { const n = name.trim().slice(0, 60); if (n) setLists(s.lists.map(l => (l.id === id ? { ...l, name: n } : l))); }, [s.lists]);
+  const value: Data = { renameList, pracas, addListFile, addListsZip, status, vod, channels, titles, novelinhas, rails, radios, guide, events, kids, hasSource, newTitles, newChannels, updatedAt, tick, reload, loadExtra, extraLoading, refreshEvents, addList, updateList, toggleList, removeList, loadDemo, demo };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

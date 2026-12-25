@@ -3,6 +3,14 @@
 name: Gerar aplicativos
 on:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar nos Releases (link fixo para baixar os apps)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -75,3 +83,20 @@ jobs:
           name: Nexora-IPTV-Android
           path: app/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+  publicar:
+    if: ${{ inputs.publicar }}
+    needs: [windows, linux, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: arquivos }
+      - name: Criar o Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir pub
+          cp arquivos/Nexora-IPTV-Windows/*.exe pub/
+          cp arquivos/Nexora-IPTV-Linux/*.AppImage pub/
+          cp arquivos/Nexora-IPTV-Android/app-debug.apk pub/Nexora-IPTV.apk
+          gh release create "app-${{ github.run_number }}" pub/* --repo "${{ github.repository }}" --title "Nexora IPTV (versão ${{ github.run_number }})" --notes "Windows (.exe), Linux (.AppImage) e Android (.apk)." --latest

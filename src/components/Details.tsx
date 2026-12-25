@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ExternalLink, Heart, Play, RotateCcw, Star, Users } from 'lucide-react';
+import { ArrowLeft, Check, Film, Heart, Play, RotateCcw, Star, Users } from 'lucide-react';
 import type { Episode, Meta, Title } from '../types';
 import { getDetails, personCredits, searchPerson, tmdbKey } from '../meta';
 import { resolveEpisodes } from '../catalog';
@@ -9,6 +9,7 @@ import { markWatched, toggleFavTitle, useStore } from '../store';
 import { useBackClose } from '../backClose';
 import { fmtDuration, noYear, normalize, tkey } from '../util';
 import { Modal, Spinner, toast } from '../ui';
+import { TrailerDialog } from './Trailer';
 import { TitleCard } from './Card';
 
 export function Details({ t, onClose }: { t: Title; onClose: () => void }) {
@@ -22,6 +23,7 @@ export function Details({ t, onClose }: { t: Title; onClose: () => void }) {
   const [season, setSeason] = useState<number | null>(null);
   const [person, setPerson] = useState<{ name: string; id?: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [trailer, setTrailer] = useState(false);
   const key = tkey(t);
   const prog = s.p.progress[key];
   const fav = !!s.p.favTitles[key];
@@ -98,7 +100,7 @@ export function Details({ t, onClose }: { t: Title; onClose: () => void }) {
               <button className="btn primary" disabled={busy || (t.kind === 's' && !eps?.length && eps !== null)} onClick={() => void play()}><Play size={18} fill="currentColor" /> {busy ? 'Abrindo…' : startLabel}</button>
               {prog && <button className="btn ghost" onClick={() => void nav.playTitle(t, { episodes: eps || undefined, episode: prog.episode && eps ? eps.find(e => e.season === prog.season && e.episode === prog.episode) : undefined }).then(onClose)} style={{ display: 'none' }} />}
               <button className={`btn ghost ${fav ? 'on' : ''}`} onClick={() => toast(toggleFavTitle({ key, kind: t.kind, title: t.title, year: t.year, poster }) ? 'Adicionado aos favoritos.' : 'Removido dos favoritos.')}><Heart size={16} fill={fav ? 'currentColor' : 'none'} /> {fav ? 'Favorito' : 'Favoritar'}</button>
-              {(m?.trailer || t.trailer) && <a className="btn ghost" href={m?.trailer || t.trailer} target="_blank" rel="noreferrer"><ExternalLink size={16} /> Trailer</a>}
+              <button className="btn ghost" onClick={() => setTrailer(true)}><Film size={16} /> Trailer</button>
               {!seen ? <button className="btn ghost" onClick={() => { markWatched(key); toast('Marcado como assistido.'); }}><Check size={16} /> Marcar assistido</button> : <span className="chip soft"><Check size={12} /> Assistido</span>}
             </div>
           </div>
@@ -143,6 +145,7 @@ export function Details({ t, onClose }: { t: Title; onClose: () => void }) {
         {t.kind === 's' && prog && <p className="muted small"><RotateCcw size={12} /> Você parou em T{prog.season} E{prog.episode}.</p>}
       </div>
 
+      {trailer && <TrailerDialog title={t.title} year={year} url={m?.trailer || t.trailer} onClose={() => setTrailer(false)} />}
       {person && <PersonModal person={person} titles={titles} onClose={() => setPerson(null)} onOpen={x => { setPerson(null); nav.openTitle(x); }} />}
     </div>
   );

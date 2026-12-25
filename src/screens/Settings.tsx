@@ -1,22 +1,26 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { BarChart3, Download, Eye, KeyRound, ListPlus, Lock, Magnet, RefreshCw, Trash2, Unlock, Upload, Users } from 'lucide-react';
+import { BarChart3, Download, Eye, KeyRound, ListPlus, Lock, Magnet, Pencil, RefreshCw, Sparkles, Trash2, Unlock, Upload, Users } from 'lucide-react';
 import { useData } from '../data';
 import { useNav } from '../nav';
+import { usarCatalogoDoSite } from '../catalogo';
 import { checkAdultPin, clearProgress, exportBackup, importBackup, resetStats, setAdultOpen, setAdultPin, setEpCount, setPrefs, setTmdbKey, setUrls, useStore, type Prefs } from '../store';
 import { clearMetaCache, testTmdbKey, tmdbKey } from '../meta';
 import { installAddon, refreshAddons, removeAddon, toggleAddon } from '../addons';
 import { engineCheck } from '../torrent';
 import { engineSupported } from '../torrentEngine';
 import { catalogDiag, LOCAL_DIR, detectLocal, resolveEpisodes } from '../catalog';
+import { esquecerDetecoes, hexToBytes } from '../cofre';
 import { PinField, toast } from '../ui';
 import { fmtDuration, hhmm } from '../util';
 import { Avatar } from './Profiles';
+import { TemasSection } from '../components/Temas';
 import { applyLocal, useTitleMap } from './shared';
 
-const ACCENTS = ['#4FE3D0', '#7AA2FF', '#FFB454', '#FF6B8A', '#A78BFA', '#6EE7A0', '#FF8A5B', '#F5D547'];
+const ACCENTS = ['#E5232E', '#4FE3D0', '#7AA2FF', '#FFB454', '#FF6B8A', '#A78BFA', '#6EE7A0', '#FF8A5B', '#F5D547'];
 
 function Section({ id, title, icon, children, open }: { id: string; title: string; icon?: ReactNode; children: ReactNode; open?: boolean }) {
-  return <details className="set" open={open} id={id}><summary>{icon}<b>{title}</b></summary><div className="set-body">{children}</div></details>;
+  const [initial] = useState(open); // só vale na primeira vez: depois, quem manda é o clique (senão a seção fecha sozinha ao adicionar a 1ª lista)
+  return <details className="set" open={initial} id={id}><summary>{icon}<b>{title}</b></summary><div className="set-body">{children}</div></details>;
 }
 const Toggle = ({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) => (
   <label className="check"><input type="checkbox" checked={value} onChange={e => onChange(e.target.checked)} /><span><b>{label}</b>{hint && <small>{hint}</small>}</span></label>
@@ -60,6 +64,16 @@ export default function Settings() {
   // endereços
   const [canais, setCanais] = useState(s.urls.canais);
   const [filmes, setFilmes] = useState(s.urls.filmes);
+  const [cofreId, setCofreId] = useState(s.prefs.cofreId || '');
+  const [cofreChave, setCofreChave] = useState(s.prefs.cofreChave || '');
+  const saveCofre = () => {
+    const id = cofreId.trim(), k = hexToBytes(cofreChave);
+    if (!id && !cofreChave.trim()) { setPrefs({ cofreId: '', cofreChave: '' }); esquecerDetecoes(); return toast('Chave removida.'); }
+    if (id.length !== 4) return toast('O id tem 4 caracteres (ex.: NXR1).');
+    if (!k || k.length !== 32) return toast('A chave tem 64 caracteres em hexadecimal (0-9 e a-f).');
+    setPrefs({ cofreId: id, cofreChave: cofreChave.replace(/[\s:-]/g, '').toLowerCase() }); esquecerDetecoes();
+    void d.reload(true); toast('Chave salva. Recarregando as listas…');
+  };
   const [addonUrl, setAddonUrl] = useState('');
   const [tMsg, setTMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [tBusy, setTBusy] = useState(false);
@@ -77,6 +91,31 @@ export default function Settings() {
   const [ln, setLn] = useState(''), [ll, setLl] = useState(''), [lu, setLu] = useState(''), [lp, setLp] = useState('');
   const [adding, setAdding] = useState(false), [lerr, setLerr] = useState('');
   const [busyId, setBusyId] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fileMsg, setFileMsg] = useState('');
+  const zipRef = useRef<HTMLInputElement>(null);
+  const [zipRes, setZipRes] = useState<string[]>([]);
+  const addZip = async (f?: File) => {
+    if (!f) return;
+    setAdding(true); setLerr(''); setZipRes([]); setFileMsg(`Abrindo ${f.name} (${(f.size / 1048576).toFixed(1)} MB)…`);
+    try {
+      const r = await d.addListsZip(f, m => setFileMsg(m));
+      setZipRes(r); toast('Listas do zip adicionadas.');
+    } catch (e) { setLerr((e as Error).message); }
+    finally { setAdding(false); setFileMsg(''); if (zipRef.current) zipRef.current.value = ''; }
+  };
+  const addFiles = async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    setAdding(true); setLerr(''); let ok = 0;
+    try {
+      for (const f of Array.from(files)) {
+        setFileMsg(`Lendo ${f.name} (${(f.size / 1048576).toFixed(1)} MB)…`);
+        try { await d.addListFile({ name: files.length === 1 ? ln : '', fileName: f.name, text: await f.text() }); ok++; }
+        catch (e) { setLerr(`${f.name}: ${(e as Error).message}`); break; }
+      }
+      if (ok) { setLn(''); toast(ok === 1 ? 'Lista adicionada.' : `${ok} listas adicionadas.`); }
+    } finally { setAdding(false); setFileMsg(''); if (fileRef.current) fileRef.current.value = ''; }
+  };
   const addList = async () => {
     setAdding(true); setLerr('');
     try { await d.addList({ name: ln, link: ll, user: lu, pass: lp }); setLn(''); setLl(''); setLu(''); setLp(''); toast('Lista adicionada.'); }
@@ -149,8 +188,16 @@ export default function Settings() {
         {d.vod?.stats && <p className="muted">Catálogo carregado: <b>{d.titles.length.toLocaleString('pt-BR')}</b> títulos únicos ({d.vod.stats.fichas.toLocaleString('pt-BR')} fichas + {d.vod.stats.letras.toLocaleString('pt-BR')} linhas dos arquivos por letra; {d.vod.stats.novos.toLocaleString('pt-BR')} só nas letras; {d.vod.stats.mesclados.toLocaleString('pt-BR')} repetidos unificados{d.vod.stats.separados ? `; ${d.vod.stats.separados.toLocaleString('pt-BR')} de mesmo nome mantidos separados` : ''}).</p>}
         <label className="field"><span>Proxy CORS (opcional)</span><input value={s.prefs.proxy} onChange={e => setPrefs({ proxy: e.target.value })} placeholder="Vazio = usa o /api/proxy do próprio site (Vercel)" inputMode="url" /></label>
         <p className="muted">Se o servidor de um catálogo ou canal bloquear o navegador (CORS), o site tenta sozinho pelo proxy. Na Vercel isso já funciona sem configurar. No GitHub Pages, informe aqui o endereço de um proxy seu (ex.: Cloudflare Worker).</p>
+        <details className="muted">
+          <summary>Lista cifrada (avançado)</summary>
+          <p>Se o catálogo é publicado cifrado (a pasta tem o arquivo <code>c/k</code>), o <code>catalogo.txt</code> comum não existe e dá 404. Quem publica o catálogo gera para o Nexora um <b>id de 4 caracteres</b> e uma <b>chave de 64 caracteres</b>. O Nexora não traz chave nenhuma: ela é sua. Em lista comum, deixe vazio.</p>
+          <label className="field"><span>Id</span><input value={cofreId} onChange={e => setCofreId(e.target.value)} maxLength={4} placeholder="NXR1" autoComplete="off" spellCheck={false} /></label>
+          <label className="field"><span>Chave</span><input type="password" value={cofreChave} onChange={e => setCofreChave(e.target.value)} placeholder="64 caracteres (0-9, a-f)" autoComplete="off" spellCheck={false} /></label>
+          <div className="btns"><button className="btn" onClick={saveCofre}>Salvar chave</button></div>
+        </details>
         <div className="btns">
-          <button className="btn primary" onClick={saveUrls}>Salvar e carregar</button>
+          <button className="btn primary" onClick={() => { void usarCatalogoDoSite().then(c => { setCanais(c.canais); setFilmes(c.filmes); }); }}><Sparkles size={15} /> Usar catálogo do site</button>
+          <button className="btn" onClick={saveUrls}>Salvar e carregar</button>
           <button className="btn ghost" onClick={async () => { const r = await detectLocal(); if (!r.vod && !r.live) return toast('Nada encontrado em public/catalogo/ do projeto.'); applyLocal(r); setFilmes(r.vod ? LOCAL_DIR() : ''); setCanais(r.live ? LOCAL_DIR() : ''); toast('Carregando o catálogo do projeto…'); }}>Usar catálogo do projeto</button>
           <button className="btn ghost" onClick={() => { void d.reload(true); toast('Recarregando tudo…'); }}><RefreshCw size={15} /> Recarregar</button>
           {!d.demo && <button className="btn ghost" onClick={d.loadDemo}>Conteúdo de demonstração</button>}
@@ -162,12 +209,13 @@ export default function Settings() {
         <CatalogDiag updatedAt={d.updatedAt} stamp={`${d.status.phase}|${d.channels.length}|${d.titles.length}`} />
 
         <h3><ListPlus size={16} /> Minhas listas</h3>
-        <p className="muted">Até 10 listas M3U ou contas Xtream (servidor, usuário e senha). Elas se juntam ao catálogo acima.</p>
+        <p className="muted">Até 10 listas M3U (por link ou por arquivo) ou contas Xtream (servidor, usuário e senha). Elas se juntam ao catálogo acima e ficam só neste aparelho.</p>
         {s.lists.map(l => (
           <div key={l.id} className="list-item">
-            <label className="check"><input type="checkbox" checked={l.active} onChange={e => d.toggleList(l.id, e.target.checked)} /><span><b>{l.name}</b><small>{l.xtream ? 'Xtream' : 'M3U'} · {l.count.toLocaleString('pt-BR')} itens · atualizada em {new Date(l.updatedAt).toLocaleDateString('pt-BR')}</small></span></label>
+            <label className="check"><input type="checkbox" checked={l.active} onChange={e => d.toggleList(l.id, e.target.checked)} /><span><b>{l.name}</b><small>{l.xtream ? 'Xtream' : l.file ? 'Arquivo' : 'M3U'} · {l.count.toLocaleString('pt-BR')} itens · atualizada em {new Date(l.updatedAt).toLocaleDateString('pt-BR')}</small></span></label>
             <div className="btns">
-              <button className="btn ghost sm" disabled={busyId === l.id} onClick={async () => { setBusyId(l.id); try { await d.updateList(l.id); toast('Lista atualizada.'); } catch (e) { toast((e as Error).message); } finally { setBusyId(''); } }}><RefreshCw size={14} /> Atualizar</button>
+              {!l.file && <button className="btn ghost sm" disabled={busyId === l.id} onClick={async () => { setBusyId(l.id); try { await d.updateList(l.id); toast('Lista atualizada.'); } catch (e) { toast((e as Error).message); } finally { setBusyId(''); } }}><RefreshCw size={14} /> Atualizar</button>}
+              <button className="btn ghost sm" onClick={() => { const n = prompt('Novo nome da lista:', l.name); if (n) d.renameList(l.id, n); }}><Pencil size={14} /> Renomear</button>
               <button className="btn danger sm" onClick={() => { if (confirm(`Remover "${l.name}"?`)) d.removeList(l.id); }}><Trash2 size={14} /></button>
             </div>
           </div>
@@ -177,7 +225,16 @@ export default function Settings() {
           <label className="field"><span>Link da lista ou servidor Xtream</span><input value={ll} onChange={e => setLl(e.target.value)} placeholder="https://…/lista.m3u  ou  servidor.com:8080" inputMode="url" /></label>
           <div className="two"><label className="field"><span>Usuário (Xtream)</span><input value={lu} onChange={e => setLu(e.target.value)} autoCapitalize="none" /></label><label className="field"><span>Senha</span><input type="password" value={lp} onChange={e => setLp(e.target.value)} /></label></div>
           {lerr && <p className="notice err">{lerr}</p>}
-          <button className="btn primary" disabled={adding || !ll.trim()} onClick={() => void addList()}>{adding ? 'Baixando…' : 'Adicionar lista'}</button>
+          <div className="btns">
+            <button className="btn primary" disabled={adding || !ll.trim()} onClick={() => void addList()}>{adding && !fileMsg ? 'Baixando…' : 'Adicionar lista'}</button>
+            <button className="btn" disabled={adding} onClick={() => fileRef.current?.click()}><Upload size={16} /> Adicionar lista por arquivo</button>
+            <input ref={fileRef} type="file" hidden multiple accept=".m3u,.m3u8,.txt,.json,audio/x-mpegurl,application/vnd.apple.mpegurl,application/json,text/plain" onChange={e => void addFiles(e.target.files)} />
+            <button className="btn" disabled={adding} onClick={() => zipRef.current?.click()}><Upload size={16} /> Carregar ZIP de listas</button>
+            <input ref={zipRef} type="file" hidden accept=".zip,application/zip,application/x-zip-compressed" onChange={e => void addZip(e.target.files?.[0])} />
+          </div>
+          {fileMsg && <p className="muted">{fileMsg} Listas grandes podem levar alguns segundos.</p>}
+          {zipRes.length > 0 && <div className="notice ok">{zipRes.map((x, i) => <p key={i}>{x}</p>)}</div>}
+          <p className="muted">O ZIP é aberto aqui no seu aparelho e nada é enviado a lugar nenhum. Cada pasta vira uma lista: a pasta <b>Canais</b> fica só com canais ao vivo e a pasta <b>Filmes-Series</b> com filmes, séries e novelas.</p>
         </div>
 
         <h3><KeyRound size={16} /> Chave do TMDB</h3>
@@ -229,6 +286,15 @@ export default function Settings() {
         <Toggle label="Áudio inteligente" hint="Equilibra o volume entre canais e programas. Vale para a próxima reprodução." value={p.smartAudio} onChange={v => setPrefs({ smartAudio: v })} />
       </Section>
 
+      <Section id="regionais" title="Canais regionais (Globo, SBT, Record, Band)">
+        <p className="muted">Cada rede tem várias praças (SP, RJ, MG…). Agrupado, vira um canal só por rede e as praças aparecem como fontes.</p>
+        <Pick label="Como mostrar" k="regionais" value={s.prefs.regionais} opts={[['agrupar', 'Agrupar por rede (recomendado)'], ['todos', 'Ver todas as praças'], ['escolher', 'Escolher quais ver']]} />
+        {s.prefs.regionais === 'escolher' && (d.pracas.length ? (
+          <div className="chips-row" style={{ flexWrap: 'wrap' }}>
+            {d.pracas.map(n => { const on = s.prefs.regionaisEsc.includes(n); return <button key={n} className={`chip-btn ${on ? 'on' : ''}`} onClick={() => setPrefs({ regionaisEsc: on ? s.prefs.regionaisEsc.filter(x => x !== n) : [...s.prefs.regionaisEsc, n] })}>{n}</button>; })}
+          </div>
+        ) : <p className="muted">Nenhum canal regional encontrado na sua lista.</p>)}
+      </Section>
       <Section id="legendas" title="Legendas">
         <Pick label="Fonte" k="subFont" value={p.subFont} opts={[['padrao', 'Padrão'], ['classica', 'Clássica'], ['mono', 'Monoespaçada']]} />
         <Pick label="Tamanho" k="subSize" value={p.subSize} opts={[[0, 'Pequeno'], [1, 'Médio'], [2, 'Grande'], [3, 'Extra grande']]} />
@@ -239,10 +305,12 @@ export default function Settings() {
       </Section>
 
       <Section id="aparencia" title="Aparência e acessibilidade" icon={<Eye size={16} />}>
+        <TemasSection />
         <div className="field"><span>Cor de destaque</span><div className="swatches">{ACCENTS.map(c => <button key={c} style={{ background: c }} className={p.accent === c ? 'on' : ''} onClick={() => setPrefs({ accent: c })} aria-label={c} />)}</div></div>
         <Pick label="Fundo" k="bg" value={p.bg} opts={[['escuro', 'Escuro'], ['grafite', 'Grafite'], ['preto', 'Preto total'], ['azul', 'Azul noite']]} />
         <Pick label="Animações" k="anim" value={p.anim} opts={[['suaves', 'Suaves'], ['reduzidas', 'Reduzidas']]} />
         <Pick label="Tamanho do texto" k="textSize" value={p.textSize} opts={[['normal', 'Normal'], ['grande', 'Grande'], ['maior', 'Maior']]} />
+        <Toggle label="Animação de abertura" hint="Mostra o logo animado ao abrir o site." value={p.intro} onChange={v => setPrefs({ intro: v })} />
         <Toggle label="Texto em negrito" value={p.bold} onChange={v => setPrefs({ bold: v })} />
         <Toggle label="Alto contraste" value={p.contrast} onChange={v => setPrefs({ contrast: v })} />
         <Toggle label="Destaque reforçado nos botões" hint="Contorno forte no item selecionado pelo teclado ou controle." value={p.strongFocus} onChange={v => setPrefs({ strongFocus: v })} />

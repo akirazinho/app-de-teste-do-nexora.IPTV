@@ -1,4 +1,4 @@
-export type Variant = { url: string; quality?: string; referer?: string; userAgent?: string; clearKey?: string };
+export type Variant = { label?: string; url: string; quality?: string; referer?: string; userAgent?: string; clearKey?: string };
 
 export type Channel = {
   id: string;
@@ -15,7 +15,7 @@ export type Channel = {
   restricted?: boolean;
 };
 
-export type Radio = { id: string; name: string; url: string; logo: string; genre: string };
+export type Radio = { id: string; name: string; url: string; logo: string; genre: string; uf?: string };
 
 /** Uma fonte de vídeo (endereço já montado). `relay` = precisa de uma consulta extra antes de tocar. */
 /** Torrent tocado pelo motor próprio do usuário (TorrServer). `index` = id do arquivo no motor; `fileIdx` = posição (0, 1, 2…) vinda de um addon. */
@@ -37,6 +37,8 @@ export type Title = {
   id: string;
   kind: 'f' | 's';
   title: string;
+  /** nome como está nos arquivos do catálogo, quando difere de `title` (ex.: "A Confissão [41488]") */
+  raw?: string;
   letter: string;
   year?: string;
   poster?: string;

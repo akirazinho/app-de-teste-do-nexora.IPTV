@@ -1,7 +1,7 @@
 {
   "name": "nexora-iptv-app",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "Nexora IPTV como aplicativo (Android com Capacitor e PC com Electron). Fica fora do build do site.",
   "main": "desktop/main.cjs",
   "author": "Nexora",

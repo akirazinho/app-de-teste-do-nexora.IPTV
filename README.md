@@ -75,3 +75,36 @@ A Nexora segue o formato publicado no repositório do Saimo (`formato-saimo.md`,
 
 ## Aplicativo (Android e PC)
 A pasta `app/` transforma o site em APK (Capacitor) e em programa de PC (Electron), onde CORS e `http://` deixam de ser problema. Veja `app/LEIA-ME.md`.
+
+## Listas por arquivo
+Em Ajustes → Listas e fontes → Minhas listas há o botão **Adicionar lista por arquivo** (`.m3u`, `.m3u8`, `.txt` ou `.json`; pode escolher vários). O arquivo é lido no próprio aparelho e fica guardado só ali (IndexedDB); nada é enviado para o site. Para atualizar uma lista de arquivo, remova e adicione de novo.
+
+## Visual
+O layout e as animações (destaque grande, fileiras animadas, Continuar a ver, Top 10, barra inferior de vidro, abertura) são inspirados no AntunesPlayer (MIT). Veja `NOTICE-AntunesPlayer.txt`. A cor de destaque e a abertura animada se mudam em Ajustes.
+
+O trailer abre dentro do site (YouTube sem cookies). Sem chave do TMDB, o botão oferece a busca do trailer no YouTube. O botão de suporte do WhatsApp usa um link real (funciona em navegador, PWA e apps).
+
+## Vindo do Saimo 3.8.2
+Canais regionais agrupados por rede (Ajustes → Canais regionais), filtro por origem no Ao vivo, rádios com colunas `estilo` e `UF` (`nome|url|logo|estilo|uf`) e renomear lista. Créditos em `NOTICE-AntunesPlayer.txt`.
+
+## YouTube e aplicativos
+- `fonte: https://www.youtube.com/watch?v=ID` (ou `youtu.be/ID`, `/live/ID`) toca no player incorporado oficial do YouTube. Sem hospedar nada. Alguns vídeos têm o embed bloqueado pelo dono.
+- Botão **Aplicativos** (menu e tela Apoie) abre os Releases do repositório dos apps (`src/apps.ts`). O workflow "Gerar aplicativos" agora publica o Release sozinho (opção "publicar").
+
+## Catálogo do site e "O que há de novo?"
+- O botão **Usar catálogo do site** preenche Ajustes sozinho com os endereços de `src/catalogo.ts` (ou de `public/catalogo.json`, que tem prioridade — dá para trocar só esse arquivo no GitHub, sem recompilar).
+- **O que há de novo?** mostra `src/novidades.ts`. A cada versão: mude `VERSAO` e coloque um bloco novo no topo da lista (e a `version` do `package.json`).
+
+## Nomes com "[id]" e catálogo fora da raiz (2.1.2)
+
+- **Filmes de mesmo nome.** Catálogos como o Mix escrevem o id do TMDB entre colchetes no fim do nome (`A Confissão [41488]`). O site mostra só `A Confissão`, usa o número para buscar a capa e os detalhes certos (nada de busca por nome) e acha o vídeo pela linha do arquivo com o `[id]`. Um `[2012]` de 4 dígitos que parece ano nunca vira id. Código: `splitTmdbTag` em `src/util.ts` e `src/catalog.ts` (`make`, `add`, `pickByTitle`).
+- **404 no catálogo.** Se o endereço dado é a raiz e os arquivos estão numa subpasta, o site procura em `canais/`, `canal/`, `catalogo/`, `tv/` (canais) e `filmes/`, `vod/`, `catalogo/`, `movies/` (filmes). Hospedagens de página única (Cloudflare Pages, Netlify) respondem a página inicial com status 200 quando falta um arquivo: isso agora conta como "não publicado". A mensagem de erro e o Diagnóstico (Ajustes) dizem qual endereço foi tentado.
+
+## Temas e listas cifradas (2.2.0)
+
+- **Temas** (Ajustes → Aparência): 5 prontos e importação de `.json` ou `.saimo`. Vale `cores` (primaria, primariaTexto, fundo, superficie, superficieAlta, texto, textoSecundario, borda, erro, sucesso; aceita `@outra/40` e gradiente), `tipografia.fontes.texto` (`embutida:inter|roboto|poppins|montserrat|bebas|nunito|mono` ou arquivo dentro do pacote), `fundos.padrao` (imagem, escurecer, desfoque, cor) e `cantos` (0 a 28). O validador recusa texto ilegível (contraste menor que 3,5). Código: `src/temas.ts`, `src/components/Temas.tsx`.
+- **Listas cifradas**: se a pasta do catálogo tem `c/k`, o `catalogo.txt` comum não existe. Em Ajustes → Listas e fontes → Lista cifrada, informe o id (4 caracteres) e a chave (64 hexadecimais) que o dono do catálogo gerou para o Nexora. Sem chave, o erro diz que a lista é cifrada. O Nexora não traz chave de ninguém. Código: `src/cofre.ts` (WebCrypto + DecompressionStream).
+
+## ZIP de listas M3U (2.3.0)
+
+Em Ajustes → Listas e fontes, o botão **Carregar ZIP de listas** abre um `.zip` com listas M3U (`.m3u`, `.m3u8`). O arquivo é lido no navegador, por partes (`src/zipListas.ts`), e nada é enviado a servidor. Cada pasta de primeiro nível vira uma lista do app (`buildListsFromZip` em `src/lists.ts`): uma pasta com nome de **canais** (Canais, TV, Ao vivo…) guarda só canais ao vivo; uma com nome de **filmes/séries** (Filmes-Series, Novelas, VOD…) guarda filmes, séries e novelas; o que for de outro tipo é descartado e contado no resumo. Pasta sem pista no nome deixa o app decidir item a item. Arquivos soltos na raiz seguem o nome do arquivo. As listas contam nas 10 vagas de "Minhas listas" e ficam só no aparelho. O projeto não traz nenhuma lista: o zip é sempre do usuário.

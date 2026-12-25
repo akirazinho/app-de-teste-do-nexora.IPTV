@@ -1,8 +1,9 @@
 import { netFetch } from './net';
 import { addonEpisodes } from './addons';
 import type { Channel, Episode, Novelinha, Program, Radio, Rail, SportEvent, Source, Title, Variant } from './types';
-import { explicitYear, hash, letterOf, noYear, normalize, pool, squash, stripAccents, titleKey, yearsConflict } from './util';
+import { explicitYear, hash, letterOf, noYear, normalize, pool, rawOf, splitTmdbTag, squash, stripAccents, titleKey, yearsConflict } from './util';
 import { parseM3U } from './parse';
+import { detectar, ErroCifrado, esquecerDetecoes, foraDaCifra, jaCifrada, lerCifrado } from './cofre';
 
 const IMG500 = 'https://image.tmdb.org/t/p/w500';
 const IMG342 = 'https://image.tmdb.org/t/p/w342';
@@ -31,9 +32,25 @@ const stripBom = (t: string) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
 const stamp = (file: string) => `${file}${file.includes('?') ? '&' : '?'}_=${Date.now().toString(36)}`;
 
 async function get(base: string, file: string): Promise<string> {
-  const r = await netFetch(base + stamp(file), { cache: 'no-store' });
-  if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
-  return stripBom(await r.text());
+  const caminho = file.split(/[?#]/)[0];
+  const cifravel = !foraDaCifra(caminho);
+  // pasta que já se viu ser cifrada (c/k): vai direto ao arquivo cifrado
+  if (cifravel && jaCifrada(base)) { const d = await detectar(base); if (d?.modo === 'cifrada') return lerCifrado(base, caminho, stamp(''), d.envelope); }
+  try {
+    const r = await netFetch(base + stamp(file), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
+    const text = stripBom(await r.text());
+    // Hospedagens com "página única" (Cloudflare Pages, Netlify…) devolvem a página inicial, com status 200, quando o arquivo não existe
+    if (/^\s*<(?:!doctype\s+html|html[\s>])/i.test(text)) throw new Error(`${file}: HTTP 404 (o endereço devolveu uma página da web, não o arquivo)`);
+    return text;
+  } catch (e) {
+    // sem o arquivo comum: a pasta pode ser a versão cifrada (publica c/k)
+    if (cifravel && /HTTP (404|410)/.test((e as Error).message)) {
+      const d = await detectar(base);
+      if (d?.modo === 'cifrada') return lerCifrado(base, caminho, stamp(''), d.envelope);
+    }
+    throw e;
+  }
 }
 export const safeGet = (base: string, file: string) => get(base, file).catch(() => '');
 /** Como safeGet, mas guarda no diagnóstico por que o arquivo falhou (HTTP, CORS, rede). */
@@ -41,7 +58,7 @@ const trackedGet = async (list: FileDiag[], base: string, file: string, optional
   try { return await get(base, file); }
   catch (e) {
     const msg = (e as Error).message.replace(`${file}: `, '') || 'sem resposta (rede ou CORS)';
-    diagFile(list, file, optional && /404|410/.test(msg) ? 'não publicado (opcional)' : msg);
+    diagFile(list, file, optional && /404|410/.test(msg) ? 'não publicado (opcional)' : msg, 0, 0, optional ? [] : [`endereço tentado: ${base}${file}`]);
     return '';
   }
 };
@@ -56,6 +73,7 @@ const K_URL = ['fonte', 'url', 'link', 'stream', 'src', 'source'];
 const K_CAT = ['categoria', 'grupo', 'group', 'category'];
 const K_LOGO = ['logo', 'icone', 'ícone', 'icon', 'imagem'];
 const K_QUAL = ['qualidade', 'quality'];
+const K_LABEL = ['nome', 'rotulo', 'rótulo', 'label'];
 const K_REF = ['referer', 'referrer'];
 const K_UA = ['agente', 'useragent', 'user-agent', 'ua'];
 const K_KEY = ['chave', 'clearkey'];
@@ -92,7 +110,9 @@ export function parseChannels(text: string, report?: (msg: string) => void): Cha
   const body = stripBom(text);
   if (/^\s*#EXTM3U/i.test(body) || /^\s*#EXTINF/im.test(body)) return channelsFromM3U(body);
   // Formato do Saimo (canal:/fonte:) vale como está; os nomes alternativos só entram em arquivos que não usam esses campos.
-  const nameKeys = /^\s*canal\s*:/im.test(body) ? ['canal'] : K_NAME;
+  const saimo = /^\s*canal\s*:/im.test(body);
+  const nameKeys = saimo ? ['canal'] : K_NAME;
+  const labelKeys = saimo ? K_LABEL : [];
   const urlKeys = /^\s*fonte\s*:/im.test(body) ? ['fonte'] : K_URL;
   const out: Channel[] = [];
   let cur: Channel | null = null;
@@ -108,7 +128,7 @@ export function parseChannels(text: string, report?: (msg: string) => void): Cha
     const i = l.indexOf(':');
     const key = i === -1 ? '' : l.slice(0, i).trim().toLowerCase();
     const val = i === -1 ? '' : l.slice(i + 1).trim();
-    const known = nameKeys.includes(key) || urlKeys.includes(key) || K_CAT.includes(key) || K_LOGO.includes(key) || K_QUAL.includes(key) || K_REF.includes(key) || K_UA.includes(key) || K_KEY.includes(key);
+    const known = nameKeys.includes(key) || urlKeys.includes(key) || K_CAT.includes(key) || K_LOGO.includes(key) || K_QUAL.includes(key) || K_REF.includes(key) || K_UA.includes(key) || K_KEY.includes(key) || labelKeys.includes(key);
     if (!known && l.includes('|')) {
       // Nome|endereço|logo|categoria
       const p = l.split('|').map(x => x.trim());
@@ -128,7 +148,7 @@ export function parseChannels(text: string, report?: (msg: string) => void): Cha
     else if (K_CAT.includes(key)) cur.category = val || cur.category;
     else if (K_LOGO.includes(key)) cur.logo = val;
     else if (urlKeys.includes(key)) { if (val) { v = { url: val }; cur.variants.push(v); } }
-    else if (v) { if (K_QUAL.includes(key)) v.quality = val; else if (K_REF.includes(key)) v.referer = val; else if (K_UA.includes(key)) v.userAgent = val; else if (K_KEY.includes(key)) v.clearKey = val; }
+    else if (v) { if (labelKeys.includes(key)) v.label = val; else if (K_QUAL.includes(key)) v.quality = val; else if (K_REF.includes(key)) v.referer = val; else if (K_UA.includes(key)) v.userAgent = val; else if (K_KEY.includes(key)) v.clearKey = val; }
   }
   flush();
   return mergeSameName(out);
@@ -144,16 +164,35 @@ export function sortChannels(list: Channel[]): Channel[] {
   return out;
 }
 
+/** Pastas onde costuma estar o catálogo quando o endereço dado é o da raiz do site (e o arquivo não está na raiz). */
+const SUB_CANAIS = ['canais/', 'canal/', 'catalogo/', 'tv/'];
+const SUB_FILMES = ['filmes/', 'vod/', 'catalogo/', 'movies/'];
+/** Pasta onde os canais foram encontrados de verdade (raiz do endereço ou uma subpasta); radios, guia e eventos leem da mesma. */
+const chBase = new Map<string, Promise<string>>();
+const baseDosCanais = (u: string) => { const b = withSlash(u); return chBase.get(b) || Promise.resolve(b); };
+
 /** restritos.txt: canais que só aparecem depois de destravar o controle parental (mesmo formato do catalogo.txt). */
 export async function loadRestricted(baseUrl: string): Promise<Channel[]> {
-  const txt = await safeGet(withSlash(baseUrl), 'restritos.txt');
+  const txt = await safeGet(await baseDosCanais(baseUrl), 'restritos.txt');
   return txt.trim() ? parseChannels(txt).map(c => ({ ...c, id: 'r' + c.id, restricted: true })) : [];
 }
 
 export async function loadChannels(baseUrl: string): Promise<Channel[]> {
-  const base = withSlash(baseUrl);
+  const root = withSlash(baseUrl);
+  let done!: (b: string) => void;
+  chBase.set(root, new Promise<string>(r => { done = r; }));
+  let base = root;
+  try {
   const dg: FileDiag[] = [];
-  const [cat, extra] = await Promise.all([trackedGet(dg, base, 'catalogo.txt'), trackedGet(dg, base, 'canais.txt')]);
+  let [cat, extra] = await Promise.all([trackedGet(dg, base, 'catalogo.txt'), trackedGet(dg, base, 'canais.txt')]);
+  const cifrada = () => dg.find(x => /cifrada/i.test(x.status));
+  if (!cat.trim() && !extra.trim() && !cifrada()) {
+    // não está na raiz: procura nas pastas de sempre
+    for (const sub of SUB_CANAIS) {
+      const [c, e] = await Promise.all([safeGet(root + sub, 'catalogo.txt'), safeGet(root + sub, 'canais.txt')]);
+      if (c.trim() || e.trim()) { base = root + sub; cat = c; extra = e; dg.length = 0; diagFile(dg, 'pasta', 'ok', 0, 0, [`Os arquivos estão em ${sub}: o site usou ${base}. Dica: ponha o endereço completo nos Ajustes.`]); break; }
+    }
+  }
   const parse = (file: string, text: string) => {
     if (!text.trim()) { if (!dg.some(x => x.file === file)) diagFile(dg, file, 'vazio ou não existe'); return []; }
     const notes: string[] = [];
@@ -169,8 +208,15 @@ export async function loadChannels(baseUrl: string): Promise<Channel[]> {
     else { merged.push(c); byName.set(k, c); }
   }
   catalogDiag.channels = dg; catalogDiag.at = Date.now();
-  if (!merged.length) throw new Error('Não foi possível ler os canais (catalogo.txt / canais.txt). Confira o endereço e se o servidor libera acesso (CORS).');
+  if (!merged.length && cifrada()) throw new ErroCifrado(cifrada()!.status);
+  if (!merged.length) {
+    const why = dg.filter(x => x.file !== 'pasta').map(x => `${x.file}: ${x.status}`).join(' · ');
+    throw new Error(`Não foi possível ler os canais em ${root} (${why || 'arquivos vazios'}). Procurei também nas pastas ${SUB_CANAIS.join(', ')}. Confira se o endereço é o da pasta onde está o catalogo.txt (abra ${root}catalogo.txt no navegador) e se o servidor libera acesso (CORS).`);
+  }
+  // se só um dos dois arquivos existe, o outro não é erro
+  for (const x of dg) if (x.status.includes('404') && merged.length) { x.status = 'não publicado (opcional)'; x.notes = []; }
   return sortChannels(merged);
+  } finally { done(base); }
 }
 
 // ===================== Rádios =====================
@@ -190,12 +236,12 @@ export function radioStyle(name: string): string {
 export const RADIO_STYLES = [...STYLES.map(s => s[0]), 'Outras'];
 
 export async function loadRadios(baseUrl: string): Promise<Radio[]> {
-  const t = await safeGet(withSlash(baseUrl), 'radios.txt');
+  const t = await safeGet(await baseDosCanais(baseUrl), 'radios.txt');
   const out: Radio[] = [];
   for (const l of lines(t)) {
     if (!l.trim() || l.startsWith('#')) continue;
     const p = l.split('|');
-    if (p.length >= 2 && p[0].trim() && /^https?:/i.test(p[1].trim())) out.push({ id: 'rd-' + hash(p[0] + p[1]), name: p[0].trim(), url: p[1].trim(), logo: (p[2] || '').trim(), genre: radioStyle(p[0]) });
+    if (p.length >= 2 && p[0].trim() && /^https?:/i.test(p[1].trim())) out.push({ id: 'rd-' + hash(p[0] + p[1]), name: p[0].trim(), url: p[1].trim(), logo: (p[2] || '').trim(), genre: (p[3] || '').trim() || radioStyle(p[0]), uf: (p[4] || '').trim().toUpperCase() || undefined });
   }
   return out;
 }
@@ -204,7 +250,7 @@ export async function loadRadios(baseUrl: string): Promise<Radio[]> {
 const guideCache: { at: number; base: string; map: Map<string, Program[]> } = { at: 0, base: '', map: new Map() };
 
 export async function loadGuide(baseUrl: string): Promise<Map<string, Program[]>> {
-  const base = withSlash(baseUrl);
+  const base = await baseDosCanais(baseUrl);
   if (guideCache.base === base && Date.now() - guideCache.at < 2 * 3600e3 && guideCache.map.size) return guideCache.map;
   // epg.json (com sinopse) é o completo; epg-leve.json é o mesmo guia enxuto — vale o que existir
   const [guia, fullTxt] = await Promise.all([safeGet(base, 'guia.txt'), safeGet(base, 'epg.json')]);
@@ -240,7 +286,7 @@ function isoMs(t: string): number {
 }
 
 export async function loadEvents(baseUrl: string, channels: Channel[]): Promise<SportEvent[]> {
-  let txt = baseUrl ? await safeGet(withSlash(baseUrl), 'eventos-extra.json') : '';
+  let txt = baseUrl ? await safeGet(await baseDosCanais(baseUrl), 'eventos-extra.json') : '';
   if (!txt.trim().startsWith('[')) txt = await netFetch('https://saimo-tv.pages.dev/eventos-extra.json').then(r => (r.ok ? r.text() : '')).catch(() => '');
   let arr: unknown;
   try { arr = JSON.parse(txt); } catch { return []; }
@@ -369,7 +415,7 @@ function parseFichas(text: string): FichaRow[] {
     if (c.length < 4) continue;
     const kind = c[0].trim() === 's' ? 's' : 'f', title = c[1].trim();
     if (!title) continue;
-    out.push({ kind, title, tmdbId: parseInt(c[2], 10) || undefined, poster: imgUrl(c[3].trim(), pre), genres: (c[4] || '').split(',').map(x => x.trim()).filter(Boolean) });
+    out.push({ kind, title, tmdbId: parseInt(c[2], 10) || splitTmdbTag(title).id, poster: imgUrl(c[3].trim(), pre), genres: (c[4] || '').split(',').map(x => x.trim()).filter(Boolean) });
   }
   return out;
 }
@@ -409,7 +455,7 @@ const lookDet = (m: Map<string, Detalhe>, kind: string, title: string, yearHint 
   const exact = m.get(`${kind}|${title}`);
   if (exact && !yearsConflict(exact.year, yearHint)) return exact;
   const loose = m.get(`${kind}|${noYear(title)}`);
-  return loose && !yearsConflict(loose.year, explicitYear(title) || yearHint) ? loose : undefined;
+  return loose && !yearsConflict(loose.year, explicitYear(splitTmdbTag(title).name) || yearHint) ? loose : undefined;
 };
 
 function parseRails(text: string, byKey: Map<string, Title>): Rail[] {
@@ -426,13 +472,14 @@ function parseRails(text: string, byKey: Map<string, Title>): Rail[] {
     if (p.length < 3) continue;
     const kind: 'f' | 's' = p[0].trim() === 'f' ? 'f' : 's';
     const title = p[1].trim();
-    const ry = explicitYear(title) || (p[3] || '').trim();
+    const ry = explicitYear(splitTmdbTag(title).name) || (p[3] || '').trim();
     let found = byKey.get(`${kind}|${title}`);
     if (!found) { const loose = byKey.get(`${kind}|${noYear(title)}`); if (loose && !yearsConflict(loose.year, ry)) found = loose; }
     const poster = (p[4] || '').trim();
     // o destaque traz a capa do próprio catálogo: se o título ainda não tem, usa essa (nunca troca a que já existe)
     if (found) { if (!found.poster && poster) found.poster = /^https?:/i.test(poster) ? poster : prefix.replace(/\/+$/, '') + (poster.startsWith('/') ? poster : '/' + poster); cur.items.push(found); continue; }
-    cur.items.push({ id: `${kind}-r${hash(kind + '|' + title)}`, kind, title, letter: p[2].trim() || letterOf(title), year: (p[3] || '').trim() || undefined, poster: poster ? (/^https?:/i.test(poster) ? poster : prefix + poster) : undefined, trailer: (p[5] || '').trim() || undefined, genres: [kind === 's' ? 'Série' : 'Filme'], origin: 'saimo' });
+    const tg = splitTmdbTag(title);
+    cur.items.push({ id: `${kind}-r${hash(kind + '|' + title)}`, kind, title: tg.name, raw: tg.tagged ? title : undefined, tmdbId: tg.id, letter: p[2].trim() || letterOf(tg.name), year: (p[3] || '').trim() || undefined, poster: poster ? (/^https?:/i.test(poster) ? poster : prefix + poster) : undefined, trailer: (p[5] || '').trim() || undefined, genres: [kind === 's' ? 'Série' : 'Filme'], origin: 'saimo' });
   }
   return rails.filter(r => r.items.length);
 }
@@ -477,10 +524,18 @@ export function novelinhaTitle(n: Novelinha, base: string): Title {
 let fichaIndex = new Map<string, FichaRow>();
 
 export async function loadVod(baseUrl: string, onProgress?: (msg: string) => void): Promise<Vod> {
-  const base = withSlash(baseUrl);
+  const root = withSlash(baseUrl);
+  let base = root;
   onProgress?.('Lendo catálogo…');
   const dg: FileDiag[] = [];
-  const idx = await get(base, 'indice.txt');
+  let idx = '';
+  try { idx = await get(base, 'indice.txt'); }
+  catch (e) {
+    if (e instanceof ErroCifrado) throw e;
+    // não está na raiz: procura nas pastas de sempre
+    for (const sub of SUB_FILMES) { const t = await safeGet(root + sub, 'indice.txt'); if (t.trim()) { base = root + sub; idx = t; break; } }
+    if (base === root) throw new Error(`${(e as Error).message} — o catálogo de filmes não respondeu em ${root} (procurei também nas pastas ${SUB_FILMES.join(', ')}). Abra ${root}indice.txt no navegador: se não abrir lá, o endereço está errado ou o arquivo não foi publicado.`);
+  }
   const [fichasTxt, detTxt, catTxt, destTxt, novTxt, colTxt, genTxt, marTxt] = await Promise.all(['fichas.txt', 'detalhes.txt', 'categorias.txt', 'destaques.txt', 'novelinhas.txt', 'colecoes.txt', 'generos.txt', 'marcas.txt'].map(f => trackedGet(dg, base, f, true)));
   const bases = parseBases(idx);
   const il = parseIndexLetters(idx);
@@ -497,12 +552,14 @@ export async function loadVod(baseUrl: string, onProgress?: (msg: string) => voi
     if (!dg.some(x => x.file === f)) diagFile(dg, f, txt.trim() ? 'ok' : 'vazio ou não existe', rowsOf(txt), used);
   }
 
-  const make = (kind: 'f' | 's', title: string, f?: Ficha, yearArg = ''): Title => {
-    const d = lookDet(det, kind, title, yearArg);
+  const make = (kind: 'f' | 's', raw: string, f?: Ficha, yearArg = ''): Title => {
+    const tag = splitTmdbTag(raw), title = tag.name;
+    const d = lookDet(det, kind, raw, yearArg);
     const year = explicitYear(title) || yearArg || d?.year;
     return {
-      id: `${kind}-${hash(titleKey(kind, title) + '|' + title)}`, kind, title, letter: letterOf(title), year: year || undefined,
-      poster: f?.poster, tmdbId: f?.tmdbId, genres: f?.genres || [], cats: look(cats, kind, title),
+      // o id vem do nome do arquivo (com o "[id]"): não muda de uma versão para outra, e favoritos/progresso continuam valendo
+      id: `${kind}-${hash(titleKey(kind, raw) + '|' + raw)}`, kind, title, raw: tag.tagged ? raw.trim() : undefined, letter: letterOf(title), year: year || undefined,
+      poster: f?.poster, tmdbId: f?.tmdbId || tag.id, genres: f?.genres || [], cats: look(cats, kind, raw.trim()),
       rating: d?.rating ? Math.round(d.rating * 10) / 10 : undefined, age: d && d.age >= 0 ? d.age : undefined, country: d?.country || undefined, pop: d?.pop, origin: 'saimo',
     };
   };
@@ -515,9 +572,9 @@ export async function loadVod(baseUrl: string, onProgress?: (msg: string) => voi
   const byName = new Map<string, Title[]>();
   const used = new Set<string>();
   const addAlt = (t: Title, title: string) => {
-    if (title === t.title || (t.alts || []).some(a => a.title === title)) return;
+    if (title === rawOf(t) || title === t.title || (t.alts || []).some(a => a.title === title)) return;
     (t.alts ||= []).push({ title, letter: letterOf(title) });
-    const k = `${t.kind}|${normalize(noYear(title))}`;
+    const k = `${t.kind}|${normalize(noYear(splitTmdbTag(title).name))}`;
     const l = byName.get(k) || byName.set(k, []).get(k)!;
     if (!l.includes(t)) l.push(t);
   };
@@ -527,22 +584,25 @@ export async function loadVod(baseUrl: string, onProgress?: (msg: string) => voi
    * de mesmo nome na disputa. Na dúvida, mantém separado (melhor um título repetido do que a capa de outro filme).
    */
   const add = (kind: 'f' | 's', title: string, f?: FichaRow, fromLetters = false, yearArg = '') => {
-    const nk = `${kind}|${normalize(noYear(title))}`;
+    // "A Confissão [41488]": o nome é "A Confissão" e 41488 é o id do TMDB (separa filmes de mesmo nome)
+    const tag = splitTmdbTag(title), tid = f?.tmdbId || tag.id;
+    const nk = `${kind}|${normalize(noYear(tag.name))}`;
     const d = lookDet(det, kind, title, yearArg);
-    const year = explicitYear(title) || yearArg || d?.year || '';
-    if (f?.tmdbId) {
-      const ex = byTmdb.get(`${kind}|${f.tmdbId}`);
-      if (ex && !yearsConflict(ex.year, year)) { addAlt(ex, title); noteMerge(title, ex, 'mesmo TMDB'); if (!ex.poster && f.poster) ex.poster = f.poster; stats.mesclados++; return; }
+    const year = explicitYear(tag.name) || yearArg || d?.year || '';
+    if (tid) {
+      const ex = byTmdb.get(`${kind}|${tid}`);
+      if (ex && !yearsConflict(ex.year, year)) { addAlt(ex, title); noteMerge(title, ex, 'mesmo TMDB'); if (!ex.poster && f?.poster) ex.poster = f.poster; stats.mesclados++; return; }
     }
     const all = byName.get(nk) || [];
-    const ok = all.filter(c => !yearsConflict(c.year, year) && (!f?.tmdbId || !c.tmdbId || c.tmdbId === f.tmdbId));
-    let cand = ok.find(c => c.title === title || (c.alts || []).some(a => a.title === title));
+    const ok = all.filter(c => !yearsConflict(c.year, year) && (!tid || !c.tmdbId || c.tmdbId === tid));
+    // o nome sem "[id]" de um filme não pode se juntar a outro com "[id]" diferente: só o mesmo texto do arquivo, ou o único com esse nome
+    let cand = ok.find(c => rawOf(c) === title || (c.alts || []).some(a => a.title === title));
     let why = 'mesmo nome';
     if (!cand && ok.length === 1 && all.length === 1) { cand = ok[0]; why = 'único com esse nome'; }
     if (!cand && year) { cand = ok.find(c => c.year === year); why = 'mesmo nome e ano'; }
     if (cand) {
       addAlt(cand, title); noteMerge(title, cand, why);
-      if (f?.tmdbId && !cand.tmdbId) { cand.tmdbId = f.tmdbId; byTmdb.set(`${kind}|${f.tmdbId}`, cand); }
+      if (tid && !cand.tmdbId) { cand.tmdbId = tid; byTmdb.set(`${kind}|${tid}`, cand); }
       if (!cand.poster && f?.poster) cand.poster = f.poster;
       if (f?.genres.length && !cand.genres.length) cand.genres = f.genres;
       stats.mesclados++;
@@ -556,7 +616,7 @@ export async function loadVod(baseUrl: string, onProgress?: (msg: string) => voi
     t.id = id; used.add(id);
     titles.push(t);
     (byName.get(nk) || byName.set(nk, []).get(nk)!).push(t);
-    if (f?.tmdbId) byTmdb.set(`${kind}|${f.tmdbId}`, t);
+    if (t.tmdbId) byTmdb.set(`${kind}|${t.tmdbId}`, t);
     if (fromLetters) stats.novos++;
   };
   for (const f of fichas) add(f.kind, f.title, f);
@@ -600,12 +660,16 @@ export async function loadVod(baseUrl: string, onProgress?: (msg: string) => voi
 
   // coleções (Marvel, Pixar…), gêneros extras e o que só aparece sob um nome alternativo
   const colCount = new Map<string, number>();
+  const nameCount = new Map<string, number>();
+  for (const t of titles) nameCount.set(`${t.kind}|${t.title}`, (nameCount.get(`${t.kind}|${t.title}`) || 0) + 1);
   for (const t of titles) {
-    for (const nm of [t.title, ...(t.alts || []).map(a => a.title)]) {
+    // o nome sem "[id]" só vale para achar categorias/detalhes quando nenhum outro filme tem esse nome (senão pegaria os dados do homônimo)
+    const bare = t.raw && nameCount.get(`${t.kind}|${t.title}`) === 1 ? [t.title] : [];
+    for (const nm of [rawOf(t), ...bare, ...(t.alts || []).map(a => a.title)]) {
       if (!t.collections) { const c = look(colecoes.map, t.kind, nm); if (c) t.collections = c; }
       if (!t.genres.length) { const g = look(generos, t.kind, nm); if (g) t.genres = g; }
       if (!t.cats?.length) { const c = look(cats, t.kind, nm); if (c) t.cats = c; }
-      if (t.rating === undefined && t.age === undefined && nm !== t.title) {
+      if (t.rating === undefined && t.age === undefined && nm !== rawOf(t)) {
         const d = lookDet(det, t.kind, nm, t.year || '');
         if (d) { if (d.rating) t.rating = Math.round(d.rating * 10) / 10; if (d.age >= 0) t.age = d.age; if (d.pop) t.pop = d.pop; if (d.country) t.country = d.country; if (!t.year && d.year) t.year = d.year; }
       }
@@ -615,7 +679,12 @@ export async function loadVod(baseUrl: string, onProgress?: (msg: string) => voi
   const collections: CollectionDef[] = colecoes.filtros.filter(f => colCount.get(f.id)).map(f => ({ ...f, count: colCount.get(f.id) || 0 }));
 
   const byKey = new Map<string, Title>();
-  for (const t of titles) { if (!byKey.has(`${t.kind}|${t.title}`)) byKey.set(`${t.kind}|${t.title}`, t); for (const a of t.alts || []) if (!byKey.has(`${t.kind}|${a.title}`)) byKey.set(`${t.kind}|${a.title}`, t); }
+  for (const t of titles) {
+    if (!byKey.has(`${t.kind}|${rawOf(t)}`)) byKey.set(`${t.kind}|${rawOf(t)}`, t);
+    // "A Confissão" sozinho só aponta para um filme quando não há outro com esse nome
+    if (rawOf(t) !== t.title && nameCount.get(`${t.kind}|${t.title}`) === 1 && !byKey.has(`${t.kind}|${t.title}`)) byKey.set(`${t.kind}|${t.title}`, t);
+    for (const a of t.alts || []) if (!byKey.has(`${t.kind}|${a.title}`)) byKey.set(`${t.kind}|${a.title}`, t);
+  }
   const novNotes: string[] = [];
   const nov = parseNovelinhas(novTxt, bases, m => novNotes.push(m));
   if (novTxt.trim()) diagFile(dg, 'novelinhas.txt', 'ok', rowsOf(novTxt), nov.list.length, [...(nov.base ? [`base: ${nov.base}`] : ['Sem linha "base:" (usando o endereço do catálogo)']), ...novNotes]);
@@ -641,7 +710,8 @@ export async function loadRedeflix(vod: Pick<Vod, 'base' | 'bases'>, which: 'ani
   const done = (h: Head | null) => {
     if (!h || !h.ok) return;
     seen++;
-    const ex = (byName.get(normalize(noYear(h.title))) || []).find(c => !yearsConflict(c.year, h.year) && (!h.tmdb || !c.tmdbId || c.tmdbId === h.tmdb));
+    const hn = splitTmdbTag(h.title).name;
+    const ex = (byName.get(normalize(noYear(hn))) || []).find(c => !yearsConflict(c.year, h.year) && (!h.tmdb || !c.tmdbId || c.tmdbId === h.tmdb));
     if (ex) {
       let ch = false;
       if (!(ex.cats || []).includes(cat)) { ex.cats = [...(ex.cats || []), cat]; ch = true; }
@@ -655,11 +725,11 @@ export async function loadRedeflix(vod: Pick<Vod, 'base' | 'bases'>, which: 'ani
     while (have.has(id)) id += 'x';
     have.add(id);
     const t: Title = {
-      id, kind: 's', title: h.title, letter: letterOf(h.title), year: h.year || undefined, tmdbId: h.tmdb || f?.tmdbId, poster: f?.poster,
+      id, kind: 's', title: hn, raw: hn !== h.title ? h.title : undefined, letter: letterOf(hn), year: h.year || undefined, tmdbId: h.tmdb || f?.tmdbId, poster: f?.poster,
       genres: f?.genres || [], cats: [cat], origin: 'saimo', redeflix: which,
     };
     added.push(t);
-    (byName.get(normalize(noYear(h.title))) || byName.set(normalize(noYear(h.title)), []).get(normalize(noYear(h.title)))!).push(t);
+    (byName.get(normalize(noYear(hn))) || byName.set(normalize(noYear(hn)), []).get(normalize(noYear(hn)))!).push(t);
   };
   let cur: Head | null = null;
   for (const l of lines(text)) {
@@ -668,7 +738,7 @@ export async function loadRedeflix(vod: Pick<Vod, 'base' | 'bases'>, which: 'ani
       done(cur);
       const h = l.slice(1).split('\t');
       const title = (h[0] || '').trim();
-      cur = title ? { title, year: /^(?:19|20)\d{2}$/.test((h[1] || '').trim()) ? h[1].trim() : '', tmdb: parseInt(h[2], 10) || 0, ok: false } : null;
+      cur = title ? { title, year: /^(?:19|20)\d{2}$/.test((h[1] || '').trim()) ? h[1].trim() : '', tmdb: parseInt(h[2], 10) || splitTmdbTag(title).id || 0, ok: false } : null;
       continue;
     }
     // só entra a série que tem ao menos um episódio com fonte que dê para montar
@@ -703,7 +773,7 @@ function redeflixText(base: string, which: 'animes' | 'doramas'): Promise<string
   void p.then(t => { if (!t && rfCache.get(k)?.p === p) rfCache.delete(k); });
   return p;
 }
-export const clearCatalogCache = (hard = false) => { letterCache.clear(); if (hard) rfCache.clear(); };
+export const clearCatalogCache = (hard = false) => { letterCache.clear(); if (hard) { rfCache.clear(); esquecerDetecoes(); } };
 
 /** Monta o endereço: "2:pasta/arquivo" usa a base 2 do indice.txt; sem extensão vira .mp4. */
 export function buildUrl(raw: string, bases: string[]): string {
@@ -762,25 +832,42 @@ export async function resolveRelay(url: string): Promise<string> {
 }
 
 /** Mesmo texto, ou mesmo nome sem o ano — mas nunca dois filmes com anos diferentes (Duna 1984 ≠ Duna 2021). */
-const sameTitle = (a: string, b: string, yearB = '') => a === b || (normalize(noYear(a)) === normalize(noYear(b)) && !yearsConflict(explicitYear(a), explicitYear(b) || yearB));
+const sameTitle = (a: string, b: string, yearB = '') => {
+  if (a === b) return true;
+  const x = splitTmdbTag(a), y = splitTmdbTag(b);
+  if (x.id && y.id && x.id !== y.id) return false; // "[id]" diferentes: filmes diferentes de mesmo nome
+  return normalize(noYear(x.name)) === normalize(noYear(y.name)) && !yearsConflict(explicitYear(x.name), explicitYear(y.name) || yearB);
+};
 
 /** Escolhe entre linhas candidatas: texto igual > mesmo ano > sem ano. Se só há outro ano, não devolve nada. */
 function pickByTitle<T>(rows: T[], nameOf: (r: T) => string, t: Title): T | undefined {
+  const tt = splitTmdbTag(t.title);
   const want = normalize(noYear(t.title));
-  const ty = explicitYear(t.title) || t.year || '';
-  const same: T[] = [];
+  const ty = explicitYear(tt.name) || t.year || '';
+  const same: T[] = [], loose: T[] = [];
   for (const r of rows) {
     const name = nameOf(r).trim();
     if (name === t.title) return r;
-    if (normalize(noYear(name)) === want || (name.startsWith(t.title) && /^\s*[([]/.test(name.slice(t.title.length)))) same.push(r);
+    const nt = splitTmdbTag(name);
+    if (normalize(noYear(name)) === want || (!nt.tagged && name.startsWith(t.title) && /^\s*[([]/.test(name.slice(t.title.length)))) { same.push(r); continue; }
+    // um lado com "[id]" e o outro sem: mesmo nome, desde que não seja o "[id]" de outro filme
+    if ((nt.tagged || tt.tagged) && normalize(noYear(nt.name)) === normalize(noYear(tt.name))) {
+      const id = tt.id || t.tmdbId;
+      if (!(nt.id && id && nt.id !== id)) loose.push(r);
+    }
   }
-  const yr = (r: T) => explicitYear(nameOf(r).trim());
+  const yr = (r: T) => explicitYear(splitTmdbTag(nameOf(r)).name);
   const fit = same.filter(r => !yearsConflict(yr(r), ty));
   const exactYear = ty ? fit.find(r => yr(r) === ty) : undefined;
   if (exactYear) return exactYear;
   // sabemos o ano e o arquivo tem o mesmo nome com OUTRO ano: a linha sem ano é ambígua (pode ser o outro filme) → não arrisca
   if (ty && same.some(r => yearsConflict(yr(r), ty))) return undefined;
-  return fit.find(r => !yr(r)) || fit[0];
+  const hit = fit.find(r => !yr(r)) || fit[0];
+  if (hit) return hit;
+  // sem linha igual: aceita a que difere só pelo "[id]", mas só se não houver dúvida sobre qual é
+  const lf = loose.filter(r => !yearsConflict(yr(r), ty));
+  const ids = new Set(lf.map(r => splitTmdbTag(nameOf(r)).id || 0));
+  return lf.length && ids.size === 1 ? lf[0] : undefined;
 }
 
 type ResolveCtx = Pick<Vod, 'base' | 'bases'> & Partial<Pick<Vod, 'marcas' | 'reserved'>>;
@@ -804,7 +891,7 @@ async function resolveMovieOne(vod: ResolveCtx, t: Title, pref: string): Promise
 function blockOf(chunk: string, title: string, year = ''): string[] {
   const out: string[] = [];
   let inside = false;
-  const want = explicitYear(title) || year;
+  const want = explicitYear(splitTmdbTag(title).name) || year;
   // 1ª passada: texto idêntico; 2ª: mesmo nome sem diferenciar o ano do nome (mas nunca trocando de ano)
   for (const exact of [true, false]) {
     for (const l of lines(chunk)) {
@@ -892,7 +979,8 @@ export function isAdult(name: string, group = ''): boolean {
   return ADULT_RE.test(stripAccents(`${group} ${name}`).toLowerCase().replace(/adult swim/g, ' '));
 }
 
-const names = (t: Title): Title[] => [t, ...(t.alts || []).map(a => ({ ...t, title: a.title, letter: a.letter, alts: undefined }))];
+/** Nomes sob os quais o título pode aparecer nos arquivos do catálogo (o do arquivo, com "[id]", vem primeiro). */
+const names = (t: Title): Title[] => [t.raw ? { ...t, title: t.raw, raw: undefined, alts: undefined } : t, ...(t.alts || []).map(a => ({ ...t, title: a.title, raw: undefined, letter: a.letter, alts: undefined }))];
 
 export async function resolveMovie(vod: ResolveCtx, t: Title, pref: string): Promise<Source[]> {
   if (t.direct) return t.direct;

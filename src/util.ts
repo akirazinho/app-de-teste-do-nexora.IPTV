@@ -20,6 +20,17 @@ export const explicitYear = (t: string) => /\(\s*((?:19|20)\d{2})\s*\)\s*$/.exec
 export const yearsConflict = (a?: string, b?: string) => !!a && !!b && a !== b;
 export const letterOf = (t: string) => { const c = stripAccents(t.trim()).charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
 export const titleKey = (kind: 'f' | 's', title: string) => `${kind}|${normalize(noYear(title))}`;
+/**
+ * Filmes de mesmo nome vêm no catálogo como "A Confissão [41488]": o número entre colchetes, no fim, é o id do TMDB
+ * e só serve para separar um filme do outro. Devolve o nome sem ele e o id (um "[2012]" de 4 dígitos que parece ano
+ * não vale como id: some do nome, mas não é usado para buscar a capa).
+ */
+export const splitTmdbTag = (raw: string): { name: string; id?: number; tagged: boolean } => {
+  const m = /^(.*?)\s*\[(\d{1,9})\]\s*$/.exec(raw.trim());
+  if (!m || !m[1].trim()) return { name: raw.trim(), tagged: false };
+  const id = /^(?:19|20)\d{2}$/.test(m[2]) ? undefined : parseInt(m[2], 10) || undefined;
+  return { name: m[1].trim(), id, tagged: true };
+};
 export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 export const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
@@ -49,4 +60,12 @@ export async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>
 export const FRESH_MS = 7 * 24 * 3600 * 1000;
 export const isFresh = (x: { added?: number }) => !!x.added && Date.now() - x.added < FRESH_MS;
 /** Chave de favoritos/progresso. Novelinhas têm chave própria para não se misturar com a série de mesmo nome. */
-export const tkey = (t: { kind: 'f' | 's'; title: string; origin?: string }) => (t.origin === 'novelinha' ? `n|${normalize(t.title)}` : titleKey(t.kind, t.title));
+/** ID de 11 caracteres de um link do YouTube (watch, youtu.be, live, embed, shorts); '' se não for. */
+export function youtubeId(url: string): string {
+  const m = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})(?![\w-])/i.exec(url.trim());
+  return m ? m[1] : '';
+}
+
+/** Nome como está no arquivo do catálogo (com o "[id]", quando tem); é o que casa com fichas, detalhes e links. */
+export const rawOf = (t: { title: string; raw?: string }) => t.raw || t.title;
+export const tkey = (t: { kind: 'f' | 's'; title: string; raw?: string; origin?: string }) => (t.origin === 'novelinha' ? `n|${normalize(t.title)}` : titleKey(t.kind, rawOf(t)));

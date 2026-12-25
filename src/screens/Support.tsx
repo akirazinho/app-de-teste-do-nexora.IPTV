@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Copy, Heart, MessageCircle } from 'lucide-react';
+import { Copy, Download, Heart, MessageCircle } from 'lucide-react';
 import { MSG_SUPORTE, openWhats } from '../whatsapp';
 import { toast } from '../ui';
+import { openApps, showApps } from '../apps';
 
 type Cfg = { nome?: string; pix?: string; qr?: string; mensagem?: string };
 
@@ -23,6 +24,7 @@ export default function Support({ cfg }: { cfg: Cfg }) {
         {cfg.qr && <img className="qr" src={cfg.qr} alt="QR code do Pix" />}
         {cfg.pix && <p className="muted">Chave Pix{cfg.nome ? <> de <b>{cfg.nome}</b></> : ''}</p>}
         {cfg.pix && <><code className="pix">{cfg.pix}</code><button className="btn primary" onClick={() => { void navigator.clipboard?.writeText(cfg.pix!).then(() => toast('Chave Pix copiada.')).catch(() => toast('Não foi possível copiar.')); }}><Copy size={16} /> Copiar chave Pix</button></>}
+        {showApps() && <div className="support-zap"><p className="muted">Prefere um aplicativo? Windows, Linux e Android (APK).</p><button className="btn" onClick={openApps}><Download size={16} /> Baixar aplicativos</button></div>}
         <div className="support-zap"><p className="muted">Canal com erro ou quer pedir um filme ou série?</p><button className="btn" onClick={() => openWhats(MSG_SUPORTE)}><MessageCircle size={16} /> Falar no WhatsApp</button></div>
       </div>
     </div>

@@ -19,8 +19,12 @@ export type Prefs = {
   subBg: 'nenhum' | 'caixa' | 'sombra';
   subPos: 'baixo' | 'meio' | 'alto';
   accent: string;
+  lookV: number;
   bg: 'escuro' | 'grafite' | 'preto' | 'azul';
   anim: 'suaves' | 'reduzidas';
+  intro: boolean;
+  regionais: 'agrupar' | 'todos' | 'escolher';
+  regionaisEsc: string[];
   textSize: 'normal' | 'grande' | 'maior';
   bold: boolean;
   contrast: boolean;
@@ -31,15 +35,20 @@ export type Prefs = {
   /** browser = WebTorrent dentro do navegador (só peers WebRTC); server = TorrServer externo */
   torrentMode: 'browser' | 'server';
   torrentUrl: string;
+  /** listas cifradas (formato protegido do Saimo): id de 4 letras e chave de 32 bytes em hexadecimal, dados por quem publica o catálogo */
+  cofreId?: string;
+  cofreChave?: string;
+  /** id do tema escolhido em Ajustes → Temas (vazio = visual padrão) */
+  tema?: string;
 };
 
 export const DEFAULT_PREFS: Prefs = {
   openIn: 'home', versao: 'dub', autoNext: true, skipIntro: false, zeroDelay: 'balanced', smartAudio: true, askProfile: true, askMigrated: true,
   subFont: 'padrao', subSize: 1, subColor: 'branco', subBg: 'caixa', subPos: 'baixo',
-  accent: '#4FE3D0', bg: 'escuro', anim: 'suaves', textSize: 'normal', bold: false, contrast: false, strongFocus: false, brightness: 100, proxy: '', torrentOn: false, torrentMode: 'browser', torrentUrl: 'http://127.0.0.1:8090',
+  accent: '#E5232E', lookV: 2, bg: 'escuro', anim: 'suaves', intro: true, regionais: 'agrupar', regionaisEsc: [], textSize: 'normal', bold: false, contrast: false, strongFocus: false, brightness: 100, proxy: '', torrentOn: false, torrentMode: 'browser', torrentUrl: 'http://127.0.0.1:8090',
 };
 
-export type UserList = { id: string; name: string; link: string; xtream?: { base: string; user: string; pass: string }; active: boolean; updatedAt: number; count: number };
+export type UserList = { id: string; name: string; link: string; file?: boolean; xtream?: { base: string; user: string; pass: string }; active: boolean; updatedAt: number; count: number };
 
 type PData = {
   progress: Record<string, Progress>;
@@ -87,7 +96,7 @@ function load(): State {
   const profiles = g.profiles && g.profiles.length ? g.profiles : [MAIN];
   const active = profiles.some(p => p.id === g.active) ? (g.active as string) : profiles[0].id;
   return {
-    profiles, active, prefs: { ...DEFAULT_PREFS, ...(g.prefs || {}), ...(g.prefs && !g.prefs.askMigrated ? { askProfile: true, askMigrated: true } : {}) }, urls: { canais: '', filmes: '', ...(g.urls || {}) }, lists: g.lists || [], addons: g.addons || [], torrents: g.torrents || [],
+    profiles, active, prefs: { ...DEFAULT_PREFS, ...(g.prefs || {}), ...(g.prefs && g.prefs.lookV !== 2 ? { lookV: 2, ...(g.prefs.accent === '#4FE3D0' || !g.prefs.accent ? { accent: '#E5232E' } : {}) } : {}), ...(g.prefs && !g.prefs.askMigrated ? { askProfile: true, askMigrated: true } : {}) }, urls: { canais: '', filmes: '', ...(g.urls || {}) }, lists: g.lists || [], addons: g.addons || [], torrents: g.torrents || [],
     tmdbKey: g.tmdbKey || ls.raw('sp-tmdb'), adultPin: g.adultPin || '', adultOpen: false, kidsOpen: false,
     p: { ...emptyP(), ...ls.get<Partial<PData>>(`nx:p:${active}`, {}) },
   };

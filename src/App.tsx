@@ -1,6 +1,6 @@
 import { addonStreams } from './addons';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Heart, Home as HomeIcon, Menu, Radio as RadioIcon, Search as SearchIcon, Settings as SettingsIcon, Tv, Clapperboard, HandHeart, UserRound, Magnet, MessageCircle } from 'lucide-react';
+import { CalendarDays, Heart, Home as HomeIcon, Menu, Radio as RadioIcon, Search as SearchIcon, Settings as SettingsIcon, Tv, Clapperboard, HandHeart, UserRound, Magnet, MessageCircle, Download, Sparkles } from 'lucide-react';
 import { DataProvider, useData } from './data';
 import { NavCtx, type Nav, type Tab } from './nav';
 import { activeProfile, checkAdultPin, hashCode, setKidsOpen, useStore } from './store';
@@ -10,6 +10,7 @@ import { Modal, PinField, ToastHost, toast } from './ui';
 import { tkey } from './util';
 import { Player } from './components/Player';
 import { Details } from './components/Details';
+import { IntroSplash } from './components/IntroSplash';
 import { Boundary } from './components/Boundary';
 import Home from './screens/Home';
 import Live from './screens/Live';
@@ -19,6 +20,10 @@ import Search from './screens/Search';
 import Settings from './screens/Settings';
 import Torrents from './screens/Torrents';
 import Support, { useSupportConfig } from './screens/Support';
+import { openApps, showApps } from './apps';
+import { Novidades } from './components/Novidades';
+import { VERSAO, novidadeNova } from './novidades';
+import { aplicarDestaque, sincronizarTema, temaDefineCor } from './temas';
 import { MSG_SUPORTE, openWhats } from './whatsapp';
 import { Avatar, ProfilePicker } from './screens/Profiles';
 import { findTitle, stubFromProgress, useTitleMap } from './screens/shared';
@@ -54,6 +59,8 @@ function Shell() {
   const [play, setPlay] = useState<(PlayItem & { n: number }) | null>(null);
   const [picker, setPicker] = useState(s.prefs.askProfile);
   const [more, setMore] = useState(false);
+  const [news, setNews] = useState(false);
+  const [fresh, setFresh] = useState(novidadeNova());
   const [pin, setPin] = useState<{ kind: 'kids' | 'adult'; ok: () => void } | null>(null);
   const counter = useRef(0);
   const scroller = useRef<HTMLElement>(null);
@@ -61,9 +68,10 @@ function Shell() {
   // ----- aparência -----
   useEffect(() => {
     const r = document.documentElement, p = s.prefs;
-    r.style.setProperty('--accent', p.accent);
+    if (!p.tema || !temaDefineCor()) aplicarDestaque(p.accent);
     r.dataset.bg = p.bg; r.dataset.text = p.textSize; r.dataset.bold = String(p.bold); r.dataset.contrast = String(p.contrast); r.dataset.focus = String(p.strongFocus); r.dataset.anim = p.anim;
     r.style.setProperty('--dim', String(1 - p.brightness / 100));
+    void sincronizarTema(p.tema);
   }, [s.prefs]);
 
   // ----- navegação -----
@@ -138,6 +146,8 @@ function Shell() {
           {items.map(n => <button key={n.id} className={tab === n.id ? 'on' : ''} onClick={() => go(n.id)}><n.icon size={20} /><span>{n.label}</span></button>)}
           {showSupport && <button className={tab === 'support' ? 'on' : ''} onClick={() => go('support')}><HandHeart size={20} /><span>Apoie</span></button>}
           {!prof.kids && <button onClick={() => openWhats(MSG_SUPORTE)}><MessageCircle size={20} /><span>Suporte</span></button>}
+          {!prof.kids && showApps() && <button onClick={openApps}><Download size={20} /><span>Aplicativos</span></button>}
+          <button className="newsbtn" onClick={() => { setNews(true); setFresh(false); }}><Sparkles size={20} /><span>O que há de novo? <small>v{VERSAO}</small>{fresh && <i className="dot" />}</span></button>
           <button className="who" onClick={openProfiles}><Avatar name={prof.avatar} size={30} /><span>{prof.name}</span></button>
         </nav>
 
@@ -173,6 +183,8 @@ function Shell() {
               {mobileMore.map(n => <button key={n.id} className={tab === n.id ? 'on' : ''} onClick={() => go(n.id)}><n.icon size={22} /><span>{n.label}</span></button>)}
               {showSupport && <button onClick={() => go('support')}><HandHeart size={22} /><span>Apoie</span></button>}
               {!prof.kids && <button onClick={() => { setMore(false); openWhats(MSG_SUPORTE); }}><MessageCircle size={22} /><span>Suporte</span></button>}
+              {!prof.kids && showApps() && <button onClick={() => { setMore(false); openApps(); }}><Download size={22} /><span>Aplicativos</span></button>}
+              <button className="newsbtn" onClick={() => { setMore(false); setNews(true); setFresh(false); }}><Sparkles size={22} /><span>O que há de novo? <small>v{VERSAO}</small>{fresh && <i className="dot" />}</span></button>
               <button onClick={() => { setMore(false); openProfiles(); }}><UserRound size={22} /><span>Perfis</span></button>
             </div>
           </div>
@@ -183,6 +195,8 @@ function Shell() {
       {play && <Boundary onBack={() => setPlay(null)} label="O player encontrou um erro" resetKey={play.n}><Player key={play.n} item={play} onClose={() => setPlay(null)} /></Boundary>}
       {picker && <ProfilePicker onClose={() => setPicker(false)} />}
       {pin && <PinModal kind={pin.kind} profileId={prof.id} code={prof.code} onOk={() => { pin.ok(); setPin(null); }} onClose={() => setPin(null)} />}
+      <IntroSplash />
+      {news && <Novidades onClose={() => setNews(false)} />}
       <ToastHost />
       <div className="dim" aria-hidden="true" />
     </NavCtx.Provider>

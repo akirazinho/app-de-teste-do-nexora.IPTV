@@ -74,9 +74,14 @@ function pickBest(hits: Hit[], title: string, year: string, anim = false, notAni
 }
 
 async function tmdbById(id: number, tv: boolean): Promise<Meta> {
-  const d = await tget<any>(`/${tv ? 'tv' : 'movie'}/${id}`, { append_to_response: tv ? 'credits,videos,content_ratings' : 'credits,videos,release_dates' });
-  const vids: any[] = d.videos?.results || [];
-  const vid = vids.find(v => v.site === 'YouTube' && v.type === 'Trailer') || vids.find(v => v.site === 'YouTube');
+  const d = await tget<any>(`/${tv ? 'tv' : 'movie'}/${id}`, { append_to_response: tv ? 'credits,videos,content_ratings' : 'credits,videos,release_dates', include_video_language: 'pt,en,null' });
+  let vids: any[] = d.videos?.results || [];
+  if (!vids.some(v => v.site === 'YouTube')) {
+    // Sem vídeos nesses idiomas: tenta qualquer idioma
+    try { vids = (await tget<any>(`/${tv ? 'tv' : 'movie'}/${id}/videos`, { include_video_language: 'pt,en,es,fr,de,it,ja,null' })).results || []; } catch { /* sem trailer */ }
+  }
+  const pontos = (v: any) => (v.site === 'YouTube' ? 100 : 0) + (v.type === 'Trailer' ? 40 : v.type === 'Teaser' ? 15 : 0) + (v.iso_639_1 === 'pt' ? 20 : v.iso_639_1 === 'en' ? 10 : 0) + (v.official ? 5 : 0);
+  const vid = [...vids].filter(v => v.site === 'YouTube').sort((a, b) => pontos(b) - pontos(a))[0];
   let cert = '';
   if (tv) cert = (d.content_ratings?.results || []).find((r: any) => r.iso_3166_1 === 'BR')?.rating || '';
   else {
@@ -136,6 +141,8 @@ async function itunes(t: Title): Promise<Meta> {
   // só o filme de mesmo nome e (quando se sabe) do mesmo ano; sem ano, só se houver um único com esse nome
   const y = t.year || c.year;
   const same = list.filter(x => normalize(x.trackName) === n);
+  // título com "[id]" = há outro filme de mesmo nome no catálogo: sem ano (ou id do TMDB) não dá para saber qual capa é
+  if (t.raw && !y) return { none: true };
   const h = y ? same.find(x => yearNear(y, (x.releaseDate || '').slice(0, 4)) && (x.releaseDate || '').slice(0, 4) !== '') : same.length === 1 ? same[0] : undefined;
   if (!h) return { none: true };
   return {
@@ -151,6 +158,7 @@ async function tvmaze(t: Title): Promise<Meta> {
   const y = t.year || c.year;
   const n = normalize(c.title);
   const same = r.filter(x => normalize(x.show.name || '') === n || normalize(x.show.name || '') === normalize(noYear(c.title)));
+  if (t.raw && !y) return { none: true };
   const h = y ? same.find(x => yearNear(y, (x.show.premiered || '').slice(0, 4)) && !!x.show.premiered) : same.length === 1 ? same[0] : same.find(x => x === r[0]);
   if (!h) return { none: true };
   const s = h.show;
@@ -209,7 +217,7 @@ export async function getCover(t: Title): Promise<Meta> {
 /** Detalhes completos para a tela do título. */
 export async function getDetails(t: Title): Promise<Meta> {
   await ensureLoaded();
-  const k = 'd|' + cacheKey(t);
+  const k = 'd2|' + cacheKey(t);
   const hit = cache.get(k);
   if (hit) return hit;
   let m: Meta = { none: true };

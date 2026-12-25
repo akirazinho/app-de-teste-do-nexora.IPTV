@@ -49,11 +49,11 @@ export function Spinner({ label }: { label?: string }) {
 }
 
 /** Faixa horizontal de itens (carrossel com rolagem). */
-export function Row({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+export function Row({ title, children, action, cls }: { title: string; children: ReactNode; action?: ReactNode; cls?: string }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const go = (dir: number) => { const el = ref.current; if (el) el.scrollBy({ left: dir * Math.max(240, el.clientWidth * 0.85), behavior: 'smooth' }); };
   return (
-    <section className="row">
+    <section className={`row${cls ? ` ${cls}` : ''}`}>
       <div className="row-head"><h2>{title}</h2><span className="row-actions">{action}<button className="row-arrow" aria-label="Voltar" onClick={() => go(-1)}>‹</button><button className="row-arrow" aria-label="Avançar" onClick={() => go(1)}>›</button></span></div>
       <div className="row-scroll" ref={ref}>{children}</div>
     </section>

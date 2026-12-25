@@ -15,15 +15,17 @@ export default function Live() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 200);
   const [cat, setCat] = useState('Todos');
+  const [orig, setOrig] = useState<'todas' | 'catalogo' | 'minhas'>('todas');
   const [mode, setMode] = useState<'grid' | 'guide'>('grid');
 
   const cats = useMemo(() => ['Todos', ...(d.newChannels.length ? ['Novos'] : []), 'Favoritos', ...new Set(d.channels.map(c => c.category))], [d.channels, d.newChannels.length]);
+  const hasMine = useMemo(() => d.channels.some(c => c.mine), [d.channels]);
   const shown = useMemo(() => {
     const n = normalize(dq);
     const fresh = new Set(d.newChannels.map(c => c.id));
-    return d.channels.filter(c => (cat === 'Todos' || (cat === 'Novos' ? fresh.has(c.id) : cat === 'Favoritos' ? s.p.favChannels.includes(c.name) : c.category === cat)) && (!n || normalize(c.name).includes(n)));
-  }, [d.channels, d.newChannels, cat, dq, s.p.favChannels]);
-  const { count, sentinel } = useInfinite(shown.length, 60, `${cat}|${dq}|${mode}`);
+    return d.channels.filter(c => (orig === 'todas' || (orig === 'minhas' ? !!c.mine : !c.mine)) && (cat === 'Todos' || (cat === 'Novos' ? fresh.has(c.id) : cat === 'Favoritos' ? s.p.favChannels.includes(c.name) : c.category === cat)) && (!n || normalize(c.name).includes(n)));
+  }, [d.channels, d.newChannels, cat, dq, orig, s.p.favChannels]);
+  const { count, sentinel } = useInfinite(shown.length, 60, `${cat}|${dq}|${mode}|${orig}`);
   const last = d.channels.find(c => c.name === s.p.lastChannel);
 
   if (d.status.phase === 'loading' && !d.channels.length) return <div className="page"><Spinner label={d.status.msg || 'Carregando canais…'} /></div>;
@@ -32,6 +34,7 @@ export default function Live() {
     <div className="page">
       <div className="toolbar">
         <label className="search"><Search size={16} /><input type="search" placeholder="Buscar canal" value={q} onChange={e => setQ(e.target.value)} /></label>
+        {hasMine && <select value={orig} onChange={e => setOrig(e.target.value as typeof orig)} aria-label="Lista"><option value="todas">Todas as listas</option><option value="catalogo">Catálogo do site</option><option value="minhas">Minhas listas</option></select>}
         {cats.length > 12 ? (
           <select value={cat} onChange={e => setCat(e.target.value)} aria-label="Categoria">{cats.map(c => <option key={c}>{c}</option>)}</select>
         ) : null}

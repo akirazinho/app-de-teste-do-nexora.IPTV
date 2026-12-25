@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, Heart, Play, Tv, Star, X, Film, Clapperboard } from 'lucide-react';
+import { Check, Heart, Info, Play, Tv, Star, X, Film, Clapperboard } from 'lucide-react';
 import type { Channel, Program, Progress, Title } from '../types';
 import { cachedCover, getCover } from '../meta';
 import { toggleFavChannel, toggleFavTitle, useStore } from '../store';
@@ -79,3 +79,32 @@ export const ChannelCard = memo(function ChannelCard({ c, onOpen, guide }: { c: 
     </div>
   );
 });
+
+// Cartão "Continuar a ver": botão de play central, barra de progresso e ações.
+export const ContinueCard = memo(function ContinueCard({ t, progress, onOpen, onInfo, onRemove }: { t: Title; progress: Progress; onOpen: () => void; onInfo: () => void; onRemove: () => void }) {
+  const [url, setUrl] = useState<string | undefined>(t.poster || cachedCover(t)?.poster);
+  useEffect(() => { setUrl(t.poster || cachedCover(t)?.poster); }, [t]);
+  const sub = t.kind === 's' && progress.episode ? `T${progress.season} E${progress.episode}` : `${progress.percent}% assistido`;
+  return (
+    <div className="card cw">
+      <button className="poster" onClick={onOpen} aria-label={`Continuar ${t.title}`}>
+        {url ? <img src={url} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" onError={() => setUrl(undefined)} /> : <span className="ph"><Film size={34} /><em>{t.title}</em></span>}
+        <span className="cw-play"><Play fill="currentColor" size={22} /></span>
+        <span className="pbar"><i style={{ width: `${progress.percent}%` }} /></span>
+      </button>
+      <div className="card-text">
+        <b title={t.title}>{t.title}</b>
+        <small>{sub}</small>
+      </div>
+      <div className="cw-acts">
+        <button aria-label="Detalhes" onClick={onInfo}><Info size={16} /></button>
+        <button aria-label="Remover" onClick={onRemove}><X size={16} /></button>
+      </div>
+    </div>
+  );
+});
+
+// Item do Top 10: número grande ao lado do pôster.
+export const TopItem = ({ t, n, onOpen }: { t: Title; n: number; onOpen: (t: Title) => void }) => (
+  <div className="top-item"><span className="top-n" aria-hidden>{n}</span><TitleCard t={t} onOpen={onOpen} /></div>
+);

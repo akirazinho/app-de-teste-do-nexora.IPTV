@@ -15,7 +15,7 @@ import { buscarPulos, inicioDosCreditos, rotuloTrecho, trechoEm, type Trecho } f
 import { isDashUrl, isMpegTsUrl, playDash, playTs, type Engine } from '../engines';
 import { useData } from '../data';
 import { useBackClose } from '../backClose';
-import { tkey, fmtTime, hhmm, normalize } from '../util';
+import { tkey, fmtTime, hhmm, normalize, youtubeId } from '../util';
 import { toast } from '../ui';
 
 const HAS_EXT = /\.(mp4|m4v|webm|mkv|mov|avi|mp3|aac|ogg|m4a|ts)($|\?)/i;
@@ -29,6 +29,17 @@ function prepare(url: string, live: boolean): string {
   return url;
 }
 const wantsHls = (url: string, live: boolean) => /\.m3u8($|\?)/i.test(url) || (live && !HAS_EXT.test(url));
+
+/** Traduz o código HTTP/erro do hls.js para o motivo mais provável (o que a pessoa pode fazer). */
+function httpWhy(status?: number, details?: string): string {
+  if (status === 403 || status === 401) return `O servidor do canal recusou o acesso (HTTP ${status}). Costuma ser canal bloqueado fora de uma região, exigência de login/cabeçalho ou token vencido na lista — não é defeito do app.`;
+  if (status === 404 || status === 410) return `O endereço deste canal não existe mais na origem (HTTP ${status}). O provedor tirou ou trocou o canal; só a lista pode ser corrigida.`;
+  if (status && status >= 500) return `O servidor do canal está com problema (HTTP ${status}). Tente mais tarde.`;
+  if (details === 'manifestLoadTimeOut' || details === 'levelLoadTimeOut' || details === 'fragLoadTimeOut') return 'O servidor demorou demais para responder (tempo esgotado). Costuma ser canal sobrecarregado ou desligado.';
+  if (details === 'manifestParsingError' || details === 'levelParsingError') return 'O endereço respondeu, mas não é uma transmissão de vídeo (talvez uma página de erro).';
+  if (status === 0 || details === 'manifestLoadError') return 'Sem resposta do servidor do canal (desligado, sem internet ou bloqueio de rede).';
+  return '';
+}
 
 function explain(url: string, code?: number): string {
   const https = typeof location !== 'undefined' && location.protocol === 'https:';
@@ -123,6 +134,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
     isLive ? (variants[vIdx] ? { url: variants[vIdx].url, clearKey: variants[vIdx].clearKey, referer: variants[vIdx].referer, ua: variants[vIdx].userAgent } : null)
     : isRadio ? (radio ? { url: radio.url } : null)
     : vodSources[vIdx] ? { url: vodSources[vIdx].url, relay: vodSources[vIdx].relay, torrent: vodSources[vIdx].torrent || refFromUrl(vodSources[vIdx].url) } : null;
+  const ytId = current ? youtubeId(current.url) : '';
   // PC (app): Referer/User-Agent do canal em tudo que o player pedir enquanto ele toca
   useEffect(() => { setDesktopHeaders(current?.referer || current?.ua ? { referer: current.referer, ua: current.ua } : null); return () => setDesktopHeaders(null); }, [current?.url, current?.referer, current?.ua]); // eslint-disable-line react-hooks/exhaustive-deps
   const srcKey = current ? `${current.url}|${vIdx}|${channel?.id || radio?.id || ep?.season + 'x' + ep?.episode}` : '';
@@ -143,6 +155,8 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
   const [muted, setMuted] = useState(false);
   const [rate, setRate] = useState(1);
   const [error, setError] = useState('');
+  const [reason, setReason] = useState('');
+  const reasonRef = useRef('');
   const [errCode, setErrCode] = useState<number | undefined>();
   const [shownUrl, setShownUrl] = useState('');
   useEffect(() => {
@@ -240,7 +254,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
       setVIdx(i => (i + 1) % total);
       return;
     }
-    setErrCode(code);
+    setErrCode(code); setReason(reasonRef.current); reasonRef.current = '';
     setError(isLive ? 'Este canal está fora do ar agora. Tente de novo mais tarde ou escolha outra fonte.' : msg);
     setShownUrl(current.url);
   }, [current, isLive, isVod, variants.length, vodSources.length]);
@@ -286,7 +300,8 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
     hls.current?.destroy(); hls.current = null;
     engine.current?.destroy(); engine.current = null;
     v.removeAttribute('src'); v.load();
-    setError(''); setBuffering(true); setPos(0); setDur(0); setAudioTracks([]); setSubTracks([]); setSubSel(-1); setLevels([]); setLevelSel(-1); setErrCode(undefined); setP2p(null); setP2pNote('');
+    if (ytId) { setError(''); setReason(''); setBuffering(false); setPlaying(true); setShownUrl(current.url); return; }
+    setError(''); setReason(''); setBuffering(true); setPos(0); setDur(0); setAudioTracks([]); setSubTracks([]); setSubSel(-1); setLevels([]); setLevelSel(-1); setErrCode(undefined); setP2p(null); setP2pNote('');
     setShownUrl(current.url);
     (async () => {
       let url = current.url;
@@ -340,6 +355,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
         h.on(Hls.Events.ERROR, (_e, d) => {
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { h.recoverMediaError(); return; }
+          reasonRef.current = httpWhy(d.response?.code, String(d.details || ''));
           failRef.current('Falha de rede, CORS ou formato incompatível. O servidor pode bloquear reprodução externa.', 2);
         });
         // Áudio inteligente: compressor de volume (só quando o vídeo vem pelo hls.js, que é do mesmo domínio da página)
@@ -507,7 +523,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
 
   return (
     <div className={`player-overlay ${rot ? 'rot' : ''}`} role="dialog" aria-modal="true" aria-label={headTitle || 'Player'}>
-      <div ref={wrap} className={`pl ${ui || panel || !playing || error ? 'ui' : ''} ${error ? 'err' : ''} ${subClass} ${isRadio ? 'radio' : ''}`} onMouseMove={poke} onTouchStart={poke}>
+      <div ref={wrap} className={`pl ${ytId ? 'yt' : ''} ${ui || panel || !playing || error ? 'ui' : ''} ${error ? 'err' : ''} ${subClass} ${isRadio ? 'radio' : ''}`} onMouseMove={poke} onTouchStart={poke}>
         <video key={vkey} ref={video} playsInline onClick={e => {
           // toque simples: só mostra os controles. Toque duplo: centro = pausar/tocar; cantos = -5 s / +5 s (só filmes e séries)
           poke();
@@ -531,6 +547,12 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
           {canServer && <button className="btn sm" onClick={() => { forceServer.current = srcKey; setP2pNote(''); setRetry(x => x + 1); }}>Usar servidor externo</button>}
           <button className="btn ghost sm" onClick={() => setP2pNote('')}>Ok</button></div>}
 
+        {ytId && (
+          <>
+            <iframe className="yt-frame" title="YouTube" src={`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1&modestbranding=1${typeof location !== 'undefined' && /^https?:$/.test(location.protocol) ? `&origin=${encodeURIComponent(location.origin)}` : ''}`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+            <a className="yt-open" href={`https://www.youtube.com/watch?v=${ytId}`} target="_blank" rel="noreferrer">Não abriu? Ver no YouTube</a>
+          </>
+        )}
         <div className="pl-top">
           <button className="icon" onClick={onClose} aria-label="Fechar"><X /></button>
           <div className="pl-title"><small>{label}{isLive && channel ? ` · ${channel.number}` : ''}</small><b>{headTitle}</b>{headSub && <span>{headSub}</span>}</div>
@@ -541,6 +563,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
           <div className="video-error">
             <AlertCircle size={30} /><b>{isLive ? 'Canal fora do ar' : 'Não foi possível reproduzir'}</b>
             <p>{error.startsWith('Este canal') || error.startsWith('Torrent:') ? error : explain(shownUrl, errCode)}</p>
+            {reason && <p className="reason">{reason}</p>}
             <small>Servidor: {(() => { try { return new URL(shownUrl).host; } catch { return '—'; } })()}{errCode ? ` · código ${errCode}` : ''}</small>
             <div className="btns">
               <button className="btn primary" onClick={onClose} aria-label="Voltar"><ArrowLeft size={16} /> Voltar</button>
@@ -606,7 +629,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
               )}
               {panel === 'options' && (
                 <div className="opts">
-                  {isLive && variants.length > 1 && <Group title="Fonte">{variants.map((v, i) => <Opt key={i} on={i === vIdx} onClick={() => pickSource(i)}>Fonte {i + 1}{v.quality ? ` · ${v.quality}` : ''}</Opt>)}</Group>}
+                  {isLive && variants.length > 1 && <Group title="Fonte">{variants.map((v, i) => <Opt key={i} on={i === vIdx} onClick={() => pickSource(i)}>{v.label || `Fonte ${i + 1}`}{v.quality ? ` · ${v.quality}` : ''}</Opt>)}</Group>}
                   {isVod && tags.length > 1 && <Group title="Versão">{tags.map(t => <Opt key={t} on={t === curTag} onClick={() => pickTag(t)}>{tagName(t)}</Opt>)}</Group>}
                   {isVod && vodSources.length > 1 && <Group title="Fonte">{vodSources.map((x, i) => <Opt key={i} on={i === vIdx} onClick={() => pickSource(i)}>{x.label || `Fonte ${i + 1}${x.tag ? ` · ${tagName(x.tag)}` : ''}${x.quality ? ` · ${x.quality === 'fhd' ? 'FHD' : x.quality.toUpperCase()}` : ''}`}</Opt>)}</Group>}
                   {audioTracks.length > 1 && <Group title="Áudio">{audioTracks.map(t => <Opt key={t.id} on={audioSel === t.id} onClick={() => pickAudio(t.id)}>{t.label}</Opt>)}</Group>}
