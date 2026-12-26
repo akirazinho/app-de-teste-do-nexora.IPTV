@@ -1,10 +1,17 @@
 /** Versão atual e lista do "O que há de novo?". Ao lançar uma versão nova: mude VERSAO e acrescente um bloco NO TOPO de NOVIDADES. */
-export const VERSAO = '2.3.0';
+export const VERSAO = '2.3.1';
 
 export type Item = { tipo: 'novo' | 'melhorado' | 'corrigido'; texto: string };
 export type Versao = { versao: string; data: string; itens: Item[] };
 
 export const NOVIDADES: Versao[] = [
+  {
+    versao: '2.3.1', data: '26/12/2026', itens: [
+      { tipo: 'corrigido', texto: 'Canais ao vivo que paravam depois de um tempo: quando o servidor fecha a transmissão, o Nexora reconecta sozinho em vez de pausar.' },
+      { tipo: 'corrigido', texto: 'Ao dar play num canal que ficou parado por mais de 15 segundos, ele volta ao ao vivo em vez de recomeçar do que já tinha passado.' },
+      { tipo: 'melhorado', texto: 'Quando um vídeo http não toca no site, o aviso diz se o servidor da lista recusou o proxy e que o aplicativo costuma resolver.' },
+    ],
+  },
   {
     versao: '2.3.0', data: '25/12/2026', itens: [
       { tipo: 'novo', texto: 'Carregar ZIP de listas: em Ajustes → Listas e fontes, escolha um .zip com várias listas M3U. Cada pasta vira uma lista: "Canais" fica só com canais ao vivo e "Filmes-Series" com filmes, séries e novelas.' },

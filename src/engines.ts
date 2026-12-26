@@ -52,7 +52,7 @@ export async function playDash(video: HTMLVideoElement, url: string, o: { clearK
   return { destroy: () => { dead = true; void Promise.resolve(player.destroy()).catch(() => undefined); } };
 }
 
-export async function playTs(video: HTMLVideoElement, url: string, o: { onFatal: (msg: string, code?: number) => void }): Promise<Engine> {
+export async function playTs(video: HTMLVideoElement, url: string, o: { onFatal: (msg: string, code?: number) => void; onEnd?: () => void }): Promise<Engine> {
   const mpegts = await loadMpegts();
   if (mpegts.isSupported && !mpegts.isSupported()) throw new Error('este navegador não toca MPEG-TS (sem Media Source).');
   const player = mpegts.createPlayer(
@@ -61,6 +61,8 @@ export async function playTs(video: HTMLVideoElement, url: string, o: { onFatal:
   );
   let dead = false;
   player.on(mpegts.Events.ERROR, (type: string, details: string) => { if (!dead) o.onFatal(`MPEG-TS: ${type} ${details}`.trim()); });
+  // o servidor fechou a transmissão ao vivo (muitos painéis e o proxy cortam depois de alguns minutos)
+  if (mpegts.Events.LOADING_COMPLETE) player.on(mpegts.Events.LOADING_COMPLETE, () => { if (!dead) o.onEnd?.(); });
   player.attachMediaElement(video);
   player.load();
   return { destroy: () => { dead = true; try { player.pause(); player.unload(); player.detachMediaElement(); player.destroy(); } catch { /* já destruído */ } } };

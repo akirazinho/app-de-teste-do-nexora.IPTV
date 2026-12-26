@@ -41,13 +41,15 @@ function httpWhy(status?: number, details?: string): string {
   return '';
 }
 
-function explain(url: string, code?: number): string {
+function explain(url: string, code?: number, viaProxy = false): string {
   const https = typeof location !== 'undefined' && location.protocol === 'https:';
   if (/\/stream\/.*[?&]link=[0-9a-f]{40}/i.test(url)) {
     if (https && /^http:\/\//i.test(url) && !/^http:\/\/(localhost|127\.|\[::1\])/i.test(url)) return 'Este site usa https:// e o motor de torrent usa http://. O navegador bloqueia essa mistura (só libera localhost/127.0.0.1). Coloque o motor atrás de um endereço https://.';
     return 'O motor de torrent não entregou o vídeo. Confira se o TorrServer está aberto (Ajustes → Torrent) e se o torrent tem peers. O navegador só toca vídeo H.264/AAC (ou VP9/AV1); arquivos em HEVC/H.265, AC3 ou DTS ficam sem imagem ou sem som.';
   }
-  if (https && /^http:\/\//i.test(url)) return 'Este site usa https:// e o vídeo usa http://. O navegador bloqueia essa mistura. Abra o app por um endereço http (ex.: http://localhost) ou use fontes https://.';
+  if (https && /^http:\/\//i.test(url)) return viaProxy
+    ? 'Este site usa https:// e o vídeo usa http://, então ele passou pelo proxy do site e o servidor da lista recusou (muitos painéis bloqueiam servidores de nuvem como o da Vercel). No aplicativo de Android ou de computador o vídeo vai direto ao servidor e costuma tocar.'
+    : 'Este site usa https:// e o vídeo usa http://. O navegador bloqueia essa mistura. Abra o app por um endereço http (ex.: http://localhost), use o aplicativo ou use fontes https://.';
   if (/\.mpd($|\?)/i.test(url)) return 'Este canal usa DASH. Se a lista traz a chave (chave: KID:CHAVE) e o navegador tem suporte a DRM, ele toca; senão tente outra fonte.';
   if (/\.ts($|\?)/i.test(url)) return 'O formato .ts não é suportado pelo navegador.';
   if (/\.mkv($|\?)/i.test(url)) return 'Arquivos .mkv só tocam em alguns navegadores (o Chrome costuma tocar, o Safari não).';
@@ -72,6 +74,18 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
   const [ep, setEp] = useState<Episode | undefined>(item.type === 'vod' ? item.episode : undefined);
   const [vIdx, setVIdx] = useState(0);            // fonte atual (canal: variante; vod: fonte)
   const attempts = useRef(0);
+  // ao vivo: se a transmissão cai ou o servidor a fecha, reconecta sozinho (até 6 vezes em 2 minutos) em vez de parar
+  const reconRef = useRef<number[]>([]);
+  const pausedAt = useRef(0);
+  const reconnectLive = () => {
+    const agora = Date.now();
+    reconRef.current = reconRef.current.filter(t => agora - t < 120000);
+    if (reconRef.current.length >= 6) return false;
+    reconRef.current.push(agora);
+    setBuffering(true);
+    window.setTimeout(() => setRetry(r => r + 1), 600);
+    return true;
+  };
   const startAt = useRef(item.type === 'vod' ? item.resume : 0);
   const title: Title | null = item.type === 'vod' ? item.title : null;
 
@@ -179,6 +193,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
   const [levels, setLevels] = useState<Track[]>([]);
   const [levelSel, setLevelSel] = useState(-1);
   const [retry, setRetry] = useState(0);
+  const [errProxy, setErrProxy] = useState(false);
   const [p2p, setP2p] = useState<P2PStats | null>(null);   // telemetria do torrent no navegador
   const [p2pNote, setP2pNote] = useState('');              // avisos de codec / sem peers
   const hideT = useRef<number | undefined>();
@@ -254,7 +269,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
       setVIdx(i => (i + 1) % total);
       return;
     }
-    setErrCode(code); setReason(reasonRef.current); reasonRef.current = '';
+    setErrCode(code); setErrProxy(px.current === srcKey); setReason(reasonRef.current); reasonRef.current = '';
     setError(isLive ? 'Este canal está fora do ar agora. Tente de novo mais tarde ou escolha outra fonte.' : msg);
     setShownUrl(current.url);
   }, [current, isLive, isVod, variants.length, vodSources.length]);
@@ -268,7 +283,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
     const offs = [
       on('error', () => { const c = v.error?.code; if (c === 1) return; failRef.current('Não foi possível reproduzir.', c); }),
       on('play', () => setPlaying(true)),
-      on('pause', () => setPlaying(false)),
+      on('pause', () => { setPlaying(false); pausedAt.current = Date.now(); }),
       on('waiting', () => setBuffering(true)),
       on('playing', () => {
         setBuffering(false); setPlaying(true); setError('');
@@ -280,6 +295,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
       on('ratechange', () => setRate(v.playbackRate)),
       on('volumechange', () => { setMuted(v.muted); setVolume(v.volume); }),
       on('ended', () => {
+        if (isLive) { if (!reconnectLive()) failRef.current('A transmissão terminou.', 2); return; }
         if (item.type !== 'vod') return;
         saveProg(true);
         if (s.prefs.autoNext && refs.current.ep) goNextRef.current();
@@ -321,8 +337,13 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
       const rewrite = viaPx ? (u: string) => (isCross(u) ? proxied(u, { referer: current.referer, ua: current.ua }) : u) : undefined;
       const startEngine = async (kind: 'dash' | 'ts'): Promise<boolean> => {
         try {
-          const onFatal = (m: string, code?: number) => { if (!off) failRef.current(kind === 'dash' ? `Falha no DASH (${m}).` : `Falha no MPEG-TS (${m}).`, code ?? 2); };
-          const e = kind === 'dash' ? await playDash(v, url, { clearKey: current.clearKey, rewrite, onFatal }) : await playTs(v, rewrite ? rewrite(url) : url, { onFatal });
+          const onFatal = (m: string, code?: number) => {
+            if (off) return;
+            if (kind === 'ts' && isLive && /Network/i.test(m) && reconnectLive()) return; // queda de rede no ao vivo: tenta reconectar antes de dar o canal como fora do ar
+            failRef.current(kind === 'dash' ? `Falha no DASH (${m}).` : `Falha no MPEG-TS (${m}).`, code ?? 2);
+          };
+          const onEnd = () => { if (!off && !reconnectLive()) failRef.current('A transmissão terminou.', 2); };
+          const e = kind === 'dash' ? await playDash(v, url, { clearKey: current.clearKey, rewrite, onFatal }) : await playTs(v, rewrite ? rewrite(url) : url, { onFatal, onEnd });
           if (off) { e.destroy(); return true; }
           engine.current = e;
           v.playbackRate = rate;
@@ -428,7 +449,13 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
   useEffect(() => { const f = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
   useEffect(() => () => { graph.current?.ctx.close().catch(() => undefined); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); }, []);
 
-  const toggle = () => { const v = video.current; if (!v) return; if (v.paused) void v.play().catch(() => undefined); else v.pause(); };
+  const toggle = () => {
+    const v = video.current; if (!v) return;
+    if (!v.paused) { v.pause(); return; }
+    // ao vivo parado por mais de 15 s: voltar a play reabre o canal no ao vivo, em vez de recomeçar do que já passou
+    if (isLive && pausedAt.current && Date.now() - pausedAt.current > 15000) { pausedAt.current = 0; setBuffering(true); setRetry(r => r + 1); return; }
+    void v.play().catch(() => undefined);
+  };
   const seek = (d: number) => { const v = video.current; if (v && Number.isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + d)); };
   const fullscreen = () => {
     const v = video.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
@@ -562,7 +589,7 @@ export function Player({ item, onClose }: { item: PlayItem; onClose: () => void 
         {error && (
           <div className="video-error">
             <AlertCircle size={30} /><b>{isLive ? 'Canal fora do ar' : 'Não foi possível reproduzir'}</b>
-            <p>{error.startsWith('Este canal') || error.startsWith('Torrent:') ? error : explain(shownUrl, errCode)}</p>
+            <p>{error.startsWith('Este canal') || error.startsWith('Torrent:') ? error : explain(shownUrl, errCode, errProxy)}</p>
             {reason && <p className="reason">{reason}</p>}
             <small>Servidor: {(() => { try { return new URL(shownUrl).host; } catch { return '—'; } })()}{errCode ? ` · código ${errCode}` : ''}</small>
             <div className="btns">

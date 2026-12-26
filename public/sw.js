@@ -1,6 +1,6 @@
 // v4: a página (HTML) sempre vem da rede primeiro, para as atualizações do app aparecerem logo.
 // Arquivos com nome único (JS/CSS) usam cache e se atualizam em segundo plano.
-const NX_CACHE = 'nexora-shell-v20';
+const NX_CACHE = 'nexora-shell-v21';
 const NX_SHELL = ['./', './manifest.json'];
 
 // O WebTorrent serve o vídeo por um Service Worker próprio (rotas /webtorrent/…). Só pode haver um worker por escopo,
