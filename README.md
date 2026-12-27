@@ -103,7 +103,7 @@ Canais regionais agrupados por rede (Ajustes → Canais regionais), filtro por o
 ## Temas e listas cifradas (2.2.0)
 
 - **Temas** (Ajustes → Aparência): 5 prontos e importação de `.json` ou `.saimo`. Vale `cores` (primaria, primariaTexto, fundo, superficie, superficieAlta, texto, textoSecundario, borda, erro, sucesso; aceita `@outra/40` e gradiente), `tipografia.fontes.texto` (`embutida:inter|roboto|poppins|montserrat|bebas|nunito|mono` ou arquivo dentro do pacote), `fundos.padrao` (imagem, escurecer, desfoque, cor) e `cantos` (0 a 28). O validador recusa texto ilegível (contraste menor que 3,5). Código: `src/temas.ts`, `src/components/Temas.tsx`.
-- **Listas cifradas**: se a pasta do catálogo tem `c/k`, o `catalogo.txt` comum não existe. Em Ajustes → Listas e fontes → Lista cifrada, informe o id (4 caracteres) e a chave (64 hexadecimais) que o dono do catálogo gerou para o Nexora. Sem chave, o erro diz que a lista é cifrada. O Nexora não traz chave de ninguém. Código: `src/cofre.ts` (WebCrypto + DecompressionStream).
+- **Listas cifradas**: se a pasta do catálogo tem `c/k`, o `catalogo.txt` comum não existe. Em Ajustes → Listas e fontes → Lista cifrada, informe o id (4 caracteres) e a chave (64 hexadecimais) que o dono do catálogo gerou para o Nexora. Sem chave, o erro diz que a lista é cifrada. O site já vem com uma chave padrão (`CHAVE_PADRAO` em `src/cofre.ts`), visível a quem inspecionar o código publicado; a chave informada em Ajustes vale no lugar dela. Código: `src/cofre.ts` (WebCrypto + DecompressionStream).
 
 ## ZIP de listas M3U (2.3.0)
 
