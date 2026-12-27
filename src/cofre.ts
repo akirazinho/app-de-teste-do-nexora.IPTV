@@ -97,7 +97,7 @@ const chavesLembradas = new Map<string, { sig: string; chaves: Chaves }>();
 /** Chave usada por todos os visitantes sem digitar nada. Para trocar, edite aqui e publique de novo. */
 const CHAVE_PADRAO = {
   id: 'a091',
-  chave: '5b84ca0b993a8f7d996d5a48ccaa4214440e8d2081eb49b6c1cf87003c75a608',
+  chave: '783271bc05fe5466c06adcf2f3800ed58d1f1734fd5d76e20930d264a6b50f78',
 };
 
 /** Chave para listas cifradas: a de Ajustes → Listas e fontes ou, sem ela, a padrão do site. */
