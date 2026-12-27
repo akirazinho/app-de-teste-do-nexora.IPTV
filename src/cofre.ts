@@ -5,7 +5,8 @@
 // "SX1\0" + AES-256-GCM(gzip(texto)). Quem publica dá a cada aplicativo um id de 4 letras e uma chave de
 // 32 bytes; o `c/k` guarda, para cada id, as duas chaves da pasta (dados e nomes) cifradas com a chave desse app.
 //
-// O Nexora NÃO traz chave nenhuma: ela é informada em Ajustes por quem recebeu uma do dono do catálogo.
+// O site já traz uma chave padrão (CHAVE_PADRAO); a informada em Ajustes, se houver, vale no lugar dela.
+// Atenção: a chave padrão vai no JavaScript publicado, então qualquer visitante consegue lê-la.
 // Sem chave (ou com chave que não abre a pasta), a lista é tratada como "cifrada" e o erro diz isso.
 import { netFetch } from './net';
 import { getState } from './store';
@@ -93,10 +94,18 @@ type Estado = { modo: 'comum' } | { modo: 'cifrada'; envelope: Uint8Array };
 const estados = new Map<string, Estado>();
 const chavesLembradas = new Map<string, { sig: string; chaves: Chaves }>();
 
-/** Chave do Nexora para listas cifradas (Ajustes → Listas e fontes). */
+/** Chave usada por todos os visitantes sem digitar nada. Para trocar, edite aqui e publique de novo. */
+const CHAVE_PADRAO = {
+  id: 'a091',
+  chave: '5b84ca0b993a8f7d996d5a48ccaa4214440e8d2081eb49b6c1cf87003c75a608',
+};
+
+/** Chave para listas cifradas: a de Ajustes → Listas e fontes ou, sem ela, a padrão do site. */
 export function chaveInformada(): { id: string; chave: Uint8Array } | null {
   const p = getState().prefs;
-  const id = (p.cofreId || '').trim(), chave = hexToBytes(p.cofreChave || '');
+  const propria = !!(p.cofreId && p.cofreChave);
+  const id = (propria ? p.cofreId! : CHAVE_PADRAO.id).trim();
+  const chave = hexToBytes(propria ? p.cofreChave! : CHAVE_PADRAO.chave);
   return id.length === 4 && chave && chave.length === 32 ? { id, chave } : null;
 }
 
