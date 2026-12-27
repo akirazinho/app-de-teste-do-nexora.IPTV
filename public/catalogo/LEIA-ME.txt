@@ -1,0 +1,7 @@
+Coloque aqui os arquivos do seu catálogo (mesmos nomes do Saimo):
+indice.txt, fichas.txt, detalhes.txt, categorias.txt, destaques.txt, novelinhas.txt,
+filmes-A.txt ... filmes-Z.txt, series-A.txt ..., catalogo.txt (canais), canais.txt, radios.txt, guia.txt, eventos.json
+
+Depois de publicar, o site detecta esta pasta sozinho na primeira abertura.
+Ou: Ajustes > Listas e fontes > "Usar catálogo do projeto".
+Obs.: no GitHub cada arquivo deve ter menos de 100 MB.
