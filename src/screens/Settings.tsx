@@ -68,7 +68,7 @@ export default function Settings() {
   const [cofreChave, setCofreChave] = useState(s.prefs.cofreChave || '');
   const saveCofre = () => {
     const id = cofreId.trim(), k = hexToBytes(cofreChave);
-    if (!id && !cofreChave.trim()) { setPrefs({ cofreId: '', cofreChave: '' }); esquecerDetecoes(); return toast('Chave removida.'); }
+    if (!id && !cofreChave.trim()) { setPrefs({ cofreId: '', cofreChave: '' }); esquecerDetecoes(); void d.reload(true); return toast('Usando a chave do site.'); }
     if (id.length !== 4) return toast('O id tem 4 caracteres (ex.: NXR1).');
     if (!k || k.length !== 32) return toast('A chave tem 64 caracteres em hexadecimal (0-9 e a-f).');
     setPrefs({ cofreId: id, cofreChave: cofreChave.replace(/[\s:-]/g, '').toLowerCase() }); esquecerDetecoes();
@@ -190,7 +190,7 @@ export default function Settings() {
         <p className="muted">Se o servidor de um catálogo ou canal bloquear o navegador (CORS), o site tenta sozinho pelo proxy. Na Vercel isso já funciona sem configurar. No GitHub Pages, informe aqui o endereço de um proxy seu (ex.: Cloudflare Worker).</p>
         <details className="muted">
           <summary>Lista cifrada (avançado)</summary>
-          <p>Se o catálogo é publicado cifrado (a pasta tem o arquivo <code>c/k</code>), o <code>catalogo.txt</code> comum não existe e dá 404. Quem publica o catálogo gera para o Nexora um <b>id de 4 caracteres</b> e uma <b>chave de 64 caracteres</b>. O Nexora não traz chave nenhuma: ela é sua. Em lista comum, deixe vazio.</p>
+          <p>Se o catálogo é publicado cifrado (a pasta tem o arquivo <code>c/k</code>), o <code>catalogo.txt</code> comum não existe e dá 404. Quem publica o catálogo gera para o Nexora um <b>id de 4 caracteres</b> e uma <b>chave de 64 caracteres</b>. Este site já vem com uma chave configurada: deixe vazio para usá-la, ou preencha para usar outra.</p>
           <label className="field"><span>Id</span><input value={cofreId} onChange={e => setCofreId(e.target.value)} maxLength={4} placeholder="NXR1" autoComplete="off" spellCheck={false} /></label>
           <label className="field"><span>Chave</span><input type="password" value={cofreChave} onChange={e => setCofreChave(e.target.value)} placeholder="64 caracteres (0-9, a-f)" autoComplete="off" spellCheck={false} /></label>
           <div className="btns"><button className="btn" onClick={saveCofre}>Salvar chave</button></div>
